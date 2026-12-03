@@ -17,12 +17,6 @@ const SHEETS_CONFIG = {
         sheetName: 'REPORTE%20GLOBAL',
         gid: '0'
     },
-    // zapia removed
-    adicionales: {
-        id: '1CG6jiQEjqU4FePm94Y2wPSRs6GaI5UIVuI5H4AkUNX0',
-        sheetName: 'REPORTE%20GLOBAL%20ADICIONALES',
-        gid: '1801135280'
-    },
     encuesta: {
         id: '1CG6jiQEjqU4FePm94Y2wPSRs6GaI5UIVuI5H4AkUNX0',
         sheetName: 'nps%20por%20regional',
@@ -380,27 +374,79 @@ function parseAllData(workshopData, globalData, adicionalesData) {
         });
     }
 
-    // Cruzar y enriquecer órdenes
-    parsedOrdersData = globalData.map(o => {
-        const mainTidy = (o['Referencia'] || '').toString().trim().toUpperCase();
-        
-        let resultOrder = { ...o };
+    // Cruzar y enriquecer órdenes (soporta encabezados canónicos o genéricos "Columna 1..34")
+    const valOrCol = (row, ...keys) => {
+        for (const k of keys) {
+            const v = row[k];
+            if (v !== undefined && v !== null && v.toString().trim() !== '') return v.toString().trim();
+        }
+        return '';
+    };
 
-        if (mainTidy && adicionalesMap.has(mainTidy)) {
-            const adic = adicionalesMap.get(mainTidy);
+    parsedOrdersData = globalData.map(o => {
+        const mainTidy = valOrCol(o, 'Referencia', 'Columna 14').toUpperCase();
+
+        let resultOrder = {
+            ...o,
+            'Número de orden de trabajo': valOrCol(o, 'Número de orden de trabajo', 'Columna 1'),
+            'Tipo de Servicio': valOrCol(o, 'Tipo de Servicio', 'Columna 3'),
+            'Producto ST': valOrCol(o, 'Producto ST', 'Columna 4'),
+            'Territorio de servicio: Nombre': valOrCol(o, 'Territorio de servicio: Nombre', 'Columna 5'),
+            '¿Qué servicio técnico ?': valOrCol(o, '¿Qué servicio técnico ?', 'Columna 6'),
+            'Nro de orden de trabajo (Marca)': valOrCol(o, 'Nro de orden de trabajo (Marca)', 'Columna 7'),
+            'Tiempo desde apertura (Días)': valOrCol(o, 'Tiempo desde apertura (Días)', 'Columna 8'),
+            'Fecha de la última modificación': valOrCol(o, 'Fecha de la última modificación', 'Columna 9'),
+            'Fecha de ingreso a la marca': valOrCol(o, 'Fecha de ingreso a la marca', 'Columna 10'),
+            'Fecha de inicio': valOrCol(o, 'Fecha de inicio', 'Columna 11'),
+            'Fecha de compra': valOrCol(o, 'Fecha de compra', 'Columna 12'),
+            'Cuenta: Nombre de la cuenta': valOrCol(o, 'Cuenta: Nombre de la cuenta', 'Columna 13'),
+            'Referencia': valOrCol(o, 'Referencia', 'Columna 14'),
+            'Estado': valOrCol(o, 'Estado', 'Columna 15'),
+            'Sub_estado': valOrCol(o, 'Sub_estado', 'Column 16', 'Columna 16')
+        };
+
+        const adic = (mainTidy && adicionalesMap.has(mainTidy)) ? adicionalesMap.get(mainTidy) : null;
+        const telGlobal = valOrCol(o, 'Teléfono', 'Telefono', 'Columna 25');
+        const tecGlobal = valOrCol(o, 'Técnico', 'Tecnico', 'tecnico', 'Column 35', 'Columna 35');
+        const fallaGlobal = valOrCol(o, 'Detalle de falla', 'Descripción de la falla', 'Descripción - Falla', 'Descripción', 'Columna 27', 'Columna 22');
+        const solGlobal = valOrCol(o, 'Detalle de solución', 'Detalle de solucion', 'Columna 33');
+        const obsGlobal = valOrCol(o, 'Observaciones técnico', 'Observaciones tecnico', 'Column 36', 'Columna 36');
+        const comGlobal = valOrCol(o, 'Comentarios', 'Column 37', 'Columna 37', 'Descripción', 'Columna 22');
+        const fechaCitaGlobal = valOrCol(o, 'Fecha Cita', 'Column 38', 'Columna 38');
+        const estadoCitaGlobal = valOrCol(o, 'Estado Cita', 'Column 39', 'Columna 39');
+        const subEstadoCitaGlobal = valOrCol(o, 'Sub Estado Cita', 'Column 40', 'Columna 40');
+        const compraGlobal = valOrCol(o, 'Tipo de compra', 'Columna 31');
+
+        if (adic) {
             resultOrder = {
                 ...resultOrder,
-                adicTelefono: adic['Teléfono'] || adic['Telefono'] || "",
-                adicCuenta: adic['Cuenta: Nombre de la cuenta'] || adic['Cuenta'] || "",
-                adicTecnico: adic['Técnico'] || adic['Tecnico'] || adic['tecnico'] || "",
-                adicDetalleFalla: adic['Detalle de falla'] || "",
-                adicDetalleSolucion: adic['Detalle de solución'] || adic['Detalle de solucion'] || "",
-                adicObservaciones: adic['Observaciones técnico'] || adic['Observaciones tecnico'] || "",
-                adicComentarios: adic['Comentarios'] || "",
-                adicFechaCita: adic['Fecha Cita'] || "",
-                adicEstadoCita: adic['Estado Cita'] || "",
-                adicSubEstadoCita: adic['Sub Estado Cita'] || "",
-                adicTipoCompra: adic['Tipo de compra'] || "",
+                adicTelefono: adic['Teléfono'] || adic['Telefono'] || telGlobal,
+                adicCuenta: adic['Cuenta: Nombre de la cuenta'] || adic['Cuenta'] || resultOrder['Cuenta: Nombre de la cuenta'],
+                adicTecnico: adic['Técnico'] || adic['Tecnico'] || adic['tecnico'] || tecGlobal,
+                adicDetalleFalla: adic['Detalle de falla'] || fallaGlobal,
+                adicDetalleSolucion: adic['Detalle de solución'] || adic['Detalle de solucion'] || solGlobal,
+                adicObservaciones: adic['Observaciones técnico'] || adic['Observaciones tecnico'] || obsGlobal,
+                adicComentarios: adic['Comentarios'] || comGlobal,
+                adicFechaCita: adic['Fecha Cita'] || fechaCitaGlobal,
+                adicEstadoCita: adic['Estado Cita'] || estadoCitaGlobal,
+                adicSubEstadoCita: adic['Sub Estado Cita'] || subEstadoCitaGlobal,
+                adicTipoCompra: adic['Tipo de compra'] || compraGlobal,
+                adicionalesEnriched: true
+            };
+        } else if (telGlobal || tecGlobal || fallaGlobal || solGlobal || obsGlobal || comGlobal || fechaCitaGlobal || estadoCitaGlobal || subEstadoCitaGlobal || compraGlobal) {
+            resultOrder = {
+                ...resultOrder,
+                adicTelefono: telGlobal,
+                adicCuenta: resultOrder['Cuenta: Nombre de la cuenta'],
+                adicTecnico: tecGlobal,
+                adicDetalleFalla: fallaGlobal,
+                adicDetalleSolucion: solGlobal,
+                adicObservaciones: obsGlobal,
+                adicComentarios: comGlobal,
+                adicFechaCita: fechaCitaGlobal,
+                adicEstadoCita: estadoCitaGlobal,
+                adicSubEstadoCita: subEstadoCitaGlobal,
+                adicTipoCompra: compraGlobal,
                 adicionalesEnriched: true
             };
         }
@@ -427,7 +473,7 @@ function parseTransporteData(transporteRaw) {
     return transporteRaw.map(row => {
         const orden = getVal(row, 'Número de orden de trabajo', 'N° orden', 'N° Orden', 'Orden de trabajo', 'Referencia', 'ODT', 'ORDEN', 'NRO ORDEN');
         const cuenta = getVal(row, 'Cuenta: Nombre de la cuenta', 'Cuenta', 'Encargado', 'Cliente', 'Nombre del cliente', 'SOLICITANTE', 'Contacto');
-        const producto = getVal(row, 'Producto ST', 'Producto', 'Equipo', 'ACTIVO', 'DESCRIPCION', 'PRODUCTO');
+        const producto = getVal(row, 'Producto ST', 'Activo: Nombre de activo', 'Producto', 'Equipo', 'ACTIVO', 'DESCRIPCION', 'PRODUCTO');
         const territorio = getVal(row, 'Territorio de servicio: Nombre', 'Territorio', 'Regional', 'Origen', 'CIUDAD', 'UBICACION', 'Ciudad');
         const estado = getVal(row, 'Estado', 'ESTADO', 'Estado Orden', 'ESTADO TRASLADO') || 'En Traslado';
         const subEstado = getVal(row, 'Sub_estado', 'Sub Estado', 'Subestado') || '';
@@ -435,7 +481,7 @@ function parseTransporteData(transporteRaw) {
         const fechaApertura = getVal(row, 'Fecha de creación', 'Fecha apertura', 'Fecha creación', 'Fecha inicio', 'Fecha Origen');
         const diasAperturaRaw = getVal(row, 'Tiempo desde apertura (Días)', 'Días apertura', 'Días sin movimiento', 'Días');
         const diasApertura = diasAperturaRaw !== "" ? diasAperturaRaw : (fechaApertura ? (diasDesde(fechaApertura) ?? '0') : '0');
-        const tipoServicio = getVal(row, 'Tipo de Servicio', 'Tipo Servicio') || 'TRANSPORTE';
+        const tipoServicio = getVal(row, 'Tipo de Servicio', 'Tipo Servicio', 'Tipo de registro de orden de trabajo') || 'TRANSPORTE';
 
         return {
             ...row,
@@ -3912,7 +3958,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Aplica un volcado (CSV por hoja) al estado de la app.
     function aplicarDatos(csv) {
         const filas = (texto) => parseCsvLocal(texto);
-        const parsed = parseAllData(filas(csv.talleres), filas(csv.seguimiento), filas(csv.adicionales));
+        const parsed = parseAllData(filas(csv.talleres), filas(csv.seguimiento), []);
         const parsedTransporte = parseTransporteData(filas(csv.transporte));
 
         appWorkshopData = parsed.parsedWorkshopData;
@@ -3934,7 +3980,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         const hojas = [
             { clave: 'talleres', cfg: SHEETS_CONFIG.talleres, obligatoria: true },
             { clave: 'seguimiento', cfg: SHEETS_CONFIG.seguimiento, obligatoria: true },
-            { clave: 'adicionales', cfg: SHEETS_CONFIG.adicionales, obligatoria: false },
             { clave: 'encuesta', cfg: SHEETS_CONFIG.encuesta, obligatoria: false },
             { clave: 'transporte', cfg: SHEETS_CONFIG.transporte, obligatoria: false }
         ];

@@ -41,7 +41,6 @@ manifest.json           Metadatos de instalación
 firebase-config.js      Config de Firebase (solo inicialización, sin uso funcional)
 icon-*.png, *.webp      Iconos y mapa de talleres
 apps-script/            Script de alta/edición de talleres + su README de instalación
-dismac-extension/       Extensión de Chrome (herramienta aparte, no forma parte de la PWA)
 ```
 
 ## Hojas de datos
@@ -93,7 +92,7 @@ Luego abrir `http://localhost:8099/`. La app descarga las hojas reales, así que
 
 ## Documentación interna (no versionada)
 
-`MAPEO-APP.md` (mapeo técnico de la PWA), `MAPEO-TIDYWORK.md` y `RECUERDAME.md` (bitácora de
+`MAPEO-APP.md` (mapeo técnico de la PWA) y `RECUERDAME.md` (bitácora de
 integraciones) están en `.gitignore` porque contienen detalles internos y credenciales.
 
 ## Cambios recientes

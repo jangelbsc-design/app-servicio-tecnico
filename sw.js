@@ -1,14 +1,14 @@
 /* Service Worker — Soporte Técnico Dismac
    Funciones: caching PWA (instalable/offline) + notificaciones FCM de fondo.
    Actualizar CACHE_VERSION al publicar cambios en el shell de la app. */
-const CACHE_VERSION = 'dismac-app-v69';
+const CACHE_VERSION = 'dismac-app-v70';
 
 // Shell local: debe estar completo para que la app funcione sin conexión.
 const PRECACHE_LOCAL = [
     './',
     './index.html',
     './style.css?v=21',
-    './app.js?v=69',
+    './app.js?v=70',
     './mapa-talleres.webp',
     './icono-servicio-tecnico.webp',
     './icon-192.png',
