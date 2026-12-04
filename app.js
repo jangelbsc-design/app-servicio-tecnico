@@ -26,6 +26,20 @@ const SHEETS_CONFIG = {
         id: '1CG6jiQEjqU4FePm94Y2wPSRs6GaI5UIVuI5H4AkUNX0',
         sheetName: 'TRANSPORTE',
         gid: '669612858'
+    },
+    // Hojas que publica la extensión Dismac desde Tidy Work.
+    // No llevan gid: se leen por nombre con /gviz (ver fetchSheetCsv).
+    tidyPendientes: {
+        id: '1CG6jiQEjqU4FePm94Y2wPSRs6GaI5UIVuI5H4AkUNX0',
+        sheetName: 'TIDY_PENDIENTES'
+    },
+    tidySinDerivar: {
+        id: '1CG6jiQEjqU4FePm94Y2wPSRs6GaI5UIVuI5H4AkUNX0',
+        sheetName: 'TIDY_SIN_DERIVAR'
+    },
+    tidyFueraHorario: {
+        id: '1CG6jiQEjqU4FePm94Y2wPSRs6GaI5UIVuI5H4AkUNX0',
+        sheetName: 'TIDY_FUERA_HORARIO'
     }
 };
 
@@ -542,6 +556,9 @@ let appWorkshopData = [];
 let appOrdersData = [];
 let appTransporteData = [];
 let appEncuestaData = [];
+let appTidyPendientes = [];
+let appTidySinDerivar = [];
+let appTidyFueraHorario = [];
 let tipoFiltroOrdenes = 'todas';
 let estadosCurrentRegion = undefined;
 let estadosCurrentOrdenes = null;
@@ -645,6 +662,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const viewEncuesta = document.getElementById('view-encuesta');
     const viewEncuestaRegion = document.getElementById('view-encuesta-region');
     const viewEjecutivo = document.getElementById('view-ejecutivo');
+    const viewTidyPendientes = document.getElementById('view-tidy-pendientes');
+    const viewTidyCitas = document.getElementById('view-tidy-citas');
     const viewTitle = document.getElementById('view-title');
     const viewContent = document.getElementById('view-content');
 
@@ -1156,6 +1175,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 break;
             case 'view-escalamientos':
                 showEscalamientos();
+                break;
+            case 'view-tidy-pendientes':
+                showView(viewTidyPendientes);
+                renderTidyPendientes();
+                break;
+            case 'view-tidy-citas':
+                showView(viewTidyCitas);
+                renderTidyCitas();
                 break;
             case 'view-tarija':
                 showRegionTalleres('Tarija');
@@ -3872,6 +3899,239 @@ document.addEventListener('DOMContentLoaded', async () => {
         doc.save(`reporte_dismac_${fechaArchivo()}.pdf`);
     }
 
+    // ── Tidy Work (datos publicados por la extensión) ──────────────────────
+    const REGIONALES_TIDY = ['Santa Cruz', 'Tarija', 'Chuquisaca', 'Beni', 'Potosí', 'Oruro'];
+    const tidyPendFiltro = { regionales: new Set(REGIONALES_TIDY), texto: '', marca: '', estado: '' };
+    const tidyCitasFiltro = { regionales: new Set(REGIONALES_TIDY), texto: '', tipo: 'todas' };
+
+    function tidyNorm(s) {
+        return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
+    }
+    function tidyVal(row, ...claves) {
+        if (!row) return '';
+        const mapa = {};
+        Object.keys(row).forEach((k) => { mapa[tidyNorm(k)] = row[k]; });
+        for (const clave of claves) {
+            const v = mapa[tidyNorm(clave)];
+            if (v !== undefined && v !== null && String(v).trim() !== '') return String(v).trim();
+        }
+        return '';
+    }
+    function tidyRegion(fila) {
+        const r = tidyVal(fila, 'Regional', 'Territorio', 'TerritoryParent');
+        if (r) return r;
+        const c = tidyVal(fila, 'Ciudad', 'Municipio');
+        if (/santa cruz|montero|warnes|cotoca|camiri|yapacani|pailon|la guardia|el torno|samaipata|buena vista|la angostura|san julian|satelite/i.test(c)) return 'Santa Cruz';
+        if (/tarija|yacuiba|villamontes/i.test(c)) return 'Tarija';
+        if (/sucre|chuquisaca/i.test(c)) return 'Chuquisaca';
+        if (/trinidad|beni|riberalta/i.test(c)) return 'Beni';
+        if (/potosi|uyuni|tupiza|villazon/i.test(c)) return 'Potosí';
+        if (/oruro|huanuni|challapata/i.test(c)) return 'Oruro';
+        if (/cochabamba|quillacollo|sacaba/i.test(c)) return 'Cochabamba';
+        if (/la paz|el alto|viacha/i.test(c)) return 'La Paz';
+        return 'Sin regional';
+    }
+    function tidyOpciones(destino, valores, actual, etiqueta) {
+        if (!destino) return;
+        const previo = actual || '';
+        destino.innerHTML = '';
+        destino.append(new Option(etiqueta, ''));
+        [...new Set(valores.filter(Boolean))].sort().forEach((v) => destino.append(new Option(v, v)));
+        destino.value = [...destino.options].some((o) => o.value === previo) ? previo : '';
+    }
+    function renderRegionalesTidy(cual) {
+        const cont = document.getElementById('tidy-' + cual + '-regionales');
+        if (!cont) return;
+        const set = cual === 'pend' ? tidyPendFiltro.regionales : tidyCitasFiltro.regionales;
+        const datos = cual === 'pend' ? appTidyPendientes : [...appTidySinDerivar, ...appTidyFueraHorario];
+        const regiones = [...new Set([...REGIONALES_TIDY, ...datos.map(tidyRegion)])].filter((r) => r && r !== 'Sin regional');
+        cont.innerHTML = '';
+        const barra = document.createElement('div');
+        barra.className = 'tidy-regiones-acciones';
+        const todas = document.createElement('button');
+        todas.type = 'button';
+        todas.textContent = 'Todas';
+        todas.dataset.tidyRegionAll = cual;
+        const ninguna = document.createElement('button');
+        ninguna.type = 'button';
+        ninguna.textContent = 'Ninguna';
+        ninguna.dataset.tidyRegionNone = cual;
+        barra.append(todas, ninguna);
+        cont.append(barra);
+        regiones.forEach((r) => {
+            const lab = document.createElement('label');
+            lab.className = 'tidy-region-check';
+            const chk = document.createElement('input');
+            chk.type = 'checkbox';
+            chk.value = r;
+            chk.checked = set.has(r);
+            chk.dataset.tidyRegion = cual;
+            lab.append(chk, document.createTextNode(' ' + r));
+            cont.append(lab);
+        });
+    }
+    function actualizarContadoresTidy() {
+        const pend = appTidyPendientes.length;
+        const sin = appTidySinDerivar.length;
+        const fuera = appTidyFueraHorario.length;
+        const cP = document.getElementById('tidy-card-pend');
+        const cC = document.getElementById('tidy-card-citas');
+        if (cP) cP.textContent = pend ? (pend + (pend === 1 ? ' pendiente' : ' pendientes')) : 'Sin datos publicados';
+        if (cC) cC.textContent = (sin || fuera) ? (sin + ' sin derivar · ' + fuera + ' fuera') : 'Sin datos publicados';
+    }
+    function renderTidyPendientes() {
+        const resumen = document.getElementById('tidy-pend-resumen');
+        const tabla = document.getElementById('tidy-pend-tabla');
+        if (!resumen || !tabla) return;
+        renderRegionalesTidy('pend');
+        const filas = appTidyPendientes.map((f) => ({
+            regional: tidyRegion(f),
+            orden: tidyVal(f, 'Orden', 'OrdenTrabajo', 'NroTrabajo', 'WO'),
+            marca: tidyVal(f, 'Marca', 'NombreMarca'),
+            producto: tidyVal(f, 'Producto', 'NombreSKU', 'ProductoSKU'),
+            ciudad: tidyVal(f, 'Ciudad'),
+            cliente: tidyVal(f, 'Cliente', 'NombreCuenta', 'Cuenta'),
+            estado: tidyVal(f, 'Estado'),
+            tecnico: tidyVal(f, 'Técnico', 'Tecnico', 'NombreTecnico'),
+            dias: tidyVal(f, 'Días taller', 'DiasTaller', 'DíasTaller')
+        }));
+        tidyOpciones(document.getElementById('tidy-pend-marca'), filas.map((f) => f.marca), tidyPendFiltro.marca, 'Todas las marcas');
+        tidyOpciones(document.getElementById('tidy-pend-estado'), filas.map((f) => f.estado), tidyPendFiltro.estado, 'Todos los estados');
+        const texto = tidyNorm(tidyPendFiltro.texto);
+        const marca = tidyNorm(tidyPendFiltro.marca);
+        const estado = tidyNorm(tidyPendFiltro.estado);
+        const visibles = filas.filter((f) => tidyPendFiltro.regionales.has(f.regional)
+            && (!texto || tidyNorm([f.orden, f.cliente, f.producto, f.ciudad, f.tecnico].join(' ')).includes(texto))
+            && (!marca || tidyNorm(f.marca) === marca)
+            && (!estado || tidyNorm(f.estado) === estado));
+        resumen.innerHTML = '<strong>' + visibles.length + '</strong> de ' + filas.length + ' pendientes · ' + tidyPendFiltro.regionales.size + ' regionales seleccionadas';
+        if (!filas.length) {
+            tabla.innerHTML = '<div class="tidy-vacio">Sin datos publicados todavía. Publicá desde la extensión.</div>';
+            return;
+        }
+        if (!visibles.length) {
+            tabla.innerHTML = '<div class="tidy-vacio">No hay pendientes con esos filtros.</div>';
+            return;
+        }
+        tabla.innerHTML = '<div class="tidy-tabla-scroll"><table class="tidy-tabla"><thead><tr>'
+            + '<th>Regional</th><th>Orden</th><th>Marca</th><th>Producto</th><th>Ciudad</th><th>Cliente</th><th>Estado</th><th>Técnico</th><th>Días taller</th>'
+            + '</tr></thead><tbody>'
+            + visibles.map((f) => '<tr>'
+                + '<td>' + escapeHTML(f.regional) + '</td>'
+                + '<td><strong>' + escapeHTML(f.orden) + '</strong></td>'
+                + '<td>' + escapeHTML(f.marca) + '</td>'
+                + '<td>' + escapeHTML(f.producto) + '</td>'
+                + '<td>' + escapeHTML(f.ciudad) + '</td>'
+                + '<td>' + escapeHTML(f.cliente) + '</td>'
+                + '<td><span class="tidy-badge">' + escapeHTML(f.estado) + '</span></td>'
+                + '<td>' + escapeHTML(f.tecnico) + '</td>'
+                + '<td>' + escapeHTML(f.dias) + '</td>'
+                + '</tr>').join('')
+            + '</tbody></table></div>';
+    }
+    function renderTidyCitas() {
+        const resumen = document.getElementById('tidy-citas-resumen');
+        const tabla = document.getElementById('tidy-citas-tabla');
+        if (!resumen || !tabla) return;
+        renderRegionalesTidy('citas');
+        const sin = appTidySinDerivar.map((f) => ({
+            tipo: 'Sin derivar',
+            regional: tidyRegion(f),
+            cita: tidyVal(f, 'Cita', 'NroTrabajo'),
+            orden: tidyVal(f, 'Orden', 'OrdenTrabajo'),
+            tecnico: tidyVal(f, 'Técnico', 'Tecnico'),
+            cliente: tidyVal(f, 'Cliente'),
+            ciudad: tidyVal(f, 'Ciudad'),
+            estado: tidyVal(f, 'Estado'),
+            programado: tidyVal(f, 'Fecha', 'Fecha programada', 'Fecha cita'),
+            trabajo: ''
+        }));
+        const fuera = appTidyFueraHorario.map((f) => ({
+            tipo: 'Fuera de horario',
+            regional: tidyRegion(f),
+            cita: tidyVal(f, 'Cita', 'NroTrabajo'),
+            orden: tidyVal(f, 'Orden', 'OrdenTrabajo'),
+            tecnico: tidyVal(f, 'Técnico', 'Tecnico'),
+            cliente: tidyVal(f, 'Cliente'),
+            ciudad: tidyVal(f, 'Ciudad'),
+            estado: tidyVal(f, 'Estado'),
+            programado: [tidyVal(f, 'Inicio programado'), tidyVal(f, 'Fin programado')].filter(Boolean).join(' – '),
+            trabajo: [tidyVal(f, 'Inicio trabajo'), tidyVal(f, 'Fin trabajo')].filter(Boolean).join(' – ')
+                + (tidyVal(f, 'Motivo') ? ' · ' + tidyVal(f, 'Motivo') : '')
+        }));
+        const filas = [...sin, ...fuera];
+        const texto = tidyNorm(tidyCitasFiltro.texto);
+        const tipo = tidyCitasFiltro.tipo;
+        const visibles = filas.filter((f) => tidyCitasFiltro.regionales.has(f.regional)
+            && (tipo === 'todas' || (tipo === 'sin_derivar' && f.tipo === 'Sin derivar') || (tipo === 'fuera' && f.tipo === 'Fuera de horario'))
+            && (!texto || tidyNorm([f.cita, f.orden, f.cliente, f.ciudad, f.tecnico, f.estado, f.programado, f.trabajo].join(' ')).includes(texto)));
+        resumen.innerHTML = '<strong>' + sin.length + '</strong> sin derivar · <strong>' + fuera.length + '</strong> fuera de horario · ' + tidyCitasFiltro.regionales.size + ' regionales seleccionadas';
+        if (!filas.length) {
+            tabla.innerHTML = '<div class="tidy-vacio">Sin datos publicados todavía. Publicá desde la extensión.</div>';
+            return;
+        }
+        if (!visibles.length) {
+            tabla.innerHTML = '<div class="tidy-vacio">No hay citas con esos filtros.</div>';
+            return;
+        }
+        tabla.innerHTML = '<div class="tidy-tabla-scroll"><table class="tidy-tabla"><thead><tr>'
+            + '<th>Tipo</th><th>Regional</th><th>Cita</th><th>Orden</th><th>Técnico</th><th>Cliente</th><th>Ciudad</th><th>Estado</th><th>Programado</th><th>Trabajo / motivo</th>'
+            + '</tr></thead><tbody>'
+            + visibles.map((f) => '<tr>'
+                + '<td><span class="tidy-badge ' + (f.tipo === 'Sin derivar' ? 'tidy-badge-rojo' : 'tidy-badge-ambar') + '">' + escapeHTML(f.tipo) + '</span></td>'
+                + '<td>' + escapeHTML(f.regional) + '</td>'
+                + '<td><strong>' + escapeHTML(f.cita) + '</strong></td>'
+                + '<td>' + escapeHTML(f.orden) + '</td>'
+                + '<td>' + escapeHTML(f.tecnico) + '</td>'
+                + '<td>' + escapeHTML(f.cliente) + '</td>'
+                + '<td>' + escapeHTML(f.ciudad) + '</td>'
+                + '<td>' + escapeHTML(f.estado) + '</td>'
+                + '<td>' + escapeHTML(f.programado) + '</td>'
+                + '<td>' + escapeHTML(f.trabajo) + '</td>'
+                + '</tr>').join('')
+            + '</tbody></table></div>';
+    }
+    document.addEventListener('click', (e) => {
+        const toggle = e.target.closest('[data-tidy-toggle]');
+        if (toggle) {
+            const panel = document.getElementById(toggle.dataset.tidyToggle);
+            if (panel) panel.classList.toggle('hidden');
+        }
+        const todas = e.target.closest('[data-tidy-region-all]');
+        if (todas) {
+            const cual = todas.dataset.tidyRegionAll;
+            const set = cual === 'pend' ? tidyPendFiltro.regionales : tidyCitasFiltro.regionales;
+            const datos = cual === 'pend' ? appTidyPendientes : [...appTidySinDerivar, ...appTidyFueraHorario];
+            set.clear();
+            [...new Set([...REGIONALES_TIDY, ...datos.map(tidyRegion)])].forEach((r) => { if (r && r !== 'Sin regional') set.add(r); });
+            cual === 'pend' ? renderTidyPendientes() : renderTidyCitas();
+        }
+        const ninguna = e.target.closest('[data-tidy-region-none]');
+        if (ninguna) {
+            const cual = ninguna.dataset.tidyRegionNone;
+            const set = cual === 'pend' ? tidyPendFiltro.regionales : tidyCitasFiltro.regionales;
+            set.clear();
+            cual === 'pend' ? renderTidyPendientes() : renderTidyCitas();
+        }
+    });
+    document.addEventListener('change', (e) => {
+        const chk = e.target.closest('[data-tidy-region]');
+        if (chk) {
+            const cual = chk.dataset.tidyRegion;
+            const set = cual === 'pend' ? tidyPendFiltro.regionales : tidyCitasFiltro.regionales;
+            if (chk.checked) set.add(chk.value); else set.delete(chk.value);
+            cual === 'pend' ? renderTidyPendientes() : renderTidyCitas();
+            return;
+        }
+        if (e.target.id === 'tidy-pend-marca') { tidyPendFiltro.marca = e.target.value; renderTidyPendientes(); }
+        if (e.target.id === 'tidy-pend-estado') { tidyPendFiltro.estado = e.target.value; renderTidyPendientes(); }
+        if (e.target.id === 'tidy-citas-tipo') { tidyCitasFiltro.tipo = e.target.value; renderTidyCitas(); }
+    });
+    document.addEventListener('input', (e) => {
+        if (e.target.id === 'tidy-pend-buscar') { tidyPendFiltro.texto = e.target.value; renderTidyPendientes(); }
+        if (e.target.id === 'tidy-citas-buscar') { tidyCitasFiltro.texto = e.target.value; renderTidyCitas(); }
+    });
+
     function showView(view) {
         document.querySelectorAll('.main-content').forEach(v => v.classList.add('hidden'));
         view?.classList.remove('hidden');
@@ -3925,6 +4185,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             return el && !el.classList.contains('hidden');
         };
         if (visible('view-reportes')) { renderReportes(); return; }
+        if (visible('view-tidy-pendientes')) { renderTidyPendientes(); return; }
+        if (visible('view-tidy-citas')) { renderTidyCitas(); return; }
         if (visible('view-encuesta') || visible('view-encuesta-region')) { renderEncuestaView(); return; }
         if (visible('view-ejecutivo')) { renderEjecutivo(); return; }
         if (visible('view-details') && currentRegionTalleres) { showRegionTalleres(currentRegionTalleres); return; }
@@ -3965,6 +4227,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         appTransporteData = parsedTransporte;
         appOrdersData = [...parsed.parsedOrdersData, ...parsedTransporte];
         appEncuestaData = filas(csv.encuesta);
+        const tidyFilasValidas = (texto, requeridas) => {
+            const rows = filas(texto || '');
+            if (!rows.length) return [];
+            const claves = Object.keys(rows[0]).map(tidyNorm);
+            return requeridas.some((r) => claves.includes(tidyNorm(r))) ? rows : [];
+        };
+        appTidyPendientes = tidyFilasValidas(csv.tidyPendientes, ['Orden', 'OrdenTrabajo', 'WO']);
+        appTidySinDerivar = tidyFilasValidas(csv.tidySinDerivar, ['Cita', 'NroTrabajo']);
+        appTidyFueraHorario = tidyFilasValidas(csv.tidyFueraHorario, ['Cita', 'Inicio programado', 'Motivo']);
+        actualizarContadoresTidy();
 
         debugLog('Datos procesados:', {
             talleres: appWorkshopData.length,
@@ -3981,7 +4253,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             { clave: 'talleres', cfg: SHEETS_CONFIG.talleres, obligatoria: true },
             { clave: 'seguimiento', cfg: SHEETS_CONFIG.seguimiento, obligatoria: true },
             { clave: 'encuesta', cfg: SHEETS_CONFIG.encuesta, obligatoria: false },
-            { clave: 'transporte', cfg: SHEETS_CONFIG.transporte, obligatoria: false }
+            { clave: 'transporte', cfg: SHEETS_CONFIG.transporte, obligatoria: false },
+            { clave: 'tidyPendientes', cfg: SHEETS_CONFIG.tidyPendientes, obligatoria: false },
+            { clave: 'tidySinDerivar', cfg: SHEETS_CONFIG.tidySinDerivar, obligatoria: false },
+            { clave: 'tidyFueraHorario', cfg: SHEETS_CONFIG.tidyFueraHorario, obligatoria: false }
         ];
 
         setSyncStatus('cargando', 'Sincronizando datos…');

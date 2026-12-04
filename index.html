@@ -135,6 +135,33 @@
                 </button>
 
 
+                <!-- Tidy · Pendientes -->
+                <button class="dash-card stitch-card" data-action="view-tidy-pendientes">
+                    <div class="card-icon-wrapper override-icon" style="background:#fee2e2; color:#E31837;">
+                        <i class="bi bi-box-seam" style="font-size:1.8rem;"></i>
+                    </div>
+                    <div class="card-text-container" style="text-align: left; flex: 1;">
+                        <span class="card-title">Tidy · Pendientes</span>
+                        <span class="card-subtitle" id="tidy-card-pend">Sin datos publicados</span>
+                    </div>
+                    <i class="bi bi-chevron-right card-arrow"
+                        style="color: #111; font-weight: bold; font-size: 1.4rem;"></i>
+                </button>
+
+                <!-- Tidy · Citas -->
+                <button class="dash-card stitch-card" data-action="view-tidy-citas">
+                    <div class="card-icon-wrapper override-icon" style="background:#fef3c7; color:#b45309;">
+                        <i class="bi bi-calendar2-check" style="font-size:1.8rem;"></i>
+                    </div>
+                    <div class="card-text-container" style="text-align: left; flex: 1;">
+                        <span class="card-title">Tidy · Citas</span>
+                        <span class="card-subtitle" id="tidy-card-citas">Sin datos publicados</span>
+                    </div>
+                    <i class="bi bi-chevron-right card-arrow"
+                        style="color: #111; font-weight: bold; font-size: 1.4rem;"></i>
+                </button>
+
+
                 <!-- Última Modificación -->
                 <button class="dash-card stitch-card admin-only hidden" data-action="view-ultima-modificacion">
                     <div class="card-icon-wrapper override-icon" style="background:#B8B8B8; color:#E31837;">
@@ -556,6 +583,43 @@
             <div id="ejecutivo-content" style="padding: 10px;"></div>
         </main>
 
+        <!-- Tidy · Pendientes por marca y regional -->
+        <main class="main-content hidden" id="view-tidy-pendientes">
+            <div class="view-header">
+                <button class="btn-back" data-action="go-home"><i class="bi bi-arrow-left"></i> Volver</button>
+                <h2>Tidy · Pendientes por marca y regional</h2>
+            </div>
+            <div class="tidy-toolbar">
+                <button type="button" class="tidy-btn" data-tidy-toggle="tidy-pend-regionales">Regionales</button>
+                <input type="search" id="tidy-pend-buscar" placeholder="Buscar orden, cliente, producto…" autocomplete="off">
+                <select id="tidy-pend-marca"><option value="">Todas las marcas</option></select>
+                <select id="tidy-pend-estado"><option value="">Todos los estados</option></select>
+            </div>
+            <div id="tidy-pend-regionales" class="tidy-panel hidden"></div>
+            <div id="tidy-pend-resumen" class="tidy-resumen"></div>
+            <div id="tidy-pend-tabla"></div>
+        </main>
+
+        <!-- Tidy · Citas sin derivar y fuera de horario -->
+        <main class="main-content hidden" id="view-tidy-citas">
+            <div class="view-header">
+                <button class="btn-back" data-action="go-home"><i class="bi bi-arrow-left"></i> Volver</button>
+                <h2>Tidy · Citas</h2>
+            </div>
+            <div class="tidy-toolbar">
+                <button type="button" class="tidy-btn" data-tidy-toggle="tidy-citas-regionales">Regionales</button>
+                <input type="search" id="tidy-citas-buscar" placeholder="Buscar cita, orden, cliente…" autocomplete="off">
+                <select id="tidy-citas-tipo">
+                    <option value="todas">Todas las citas</option>
+                    <option value="sin_derivar">Sin derivar</option>
+                    <option value="fuera">Fuera de horario</option>
+                </select>
+            </div>
+            <div id="tidy-citas-regionales" class="tidy-panel hidden"></div>
+            <div id="tidy-citas-resumen" class="tidy-resumen"></div>
+            <div id="tidy-citas-tabla"></div>
+        </main>
+
         <div id="sync-status" class="sync-bar hidden">
             <span id="sync-status-text"><i class="bi bi-arrow-repeat spin" style="margin-right:8px;"></i> Sincronizando
                 datos...</span>
@@ -586,7 +650,7 @@
         </form>
     </div>
 
-    <script src="app.js?v=70"></script>
+    <script src="app.js?v=71"></script>
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {

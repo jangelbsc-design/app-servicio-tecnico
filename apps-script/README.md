@@ -103,3 +103,116 @@ autenticación real: quien tenga la URL y la clave puede agregar filas. Si eso
 preocupa, el siguiente paso es validar un ID token de Google en el script
 (Opción B del análisis). Para revocar el acceso: cambiar `TOKEN` y publicar una
 versión nueva.
+
+---
+
+# Publicar reportes de Tidy Work (`TidyBridge.gs`)
+
+Segundo Web App, independiente del anterior. Lo usa la **extensión Dismac** para
+publicar los reportes de Tidy Work y que la PWA los muestre en las tarjetas
+**Tidy · Pendientes** y **Tidy · Citas**.
+
+La extensión calcula los reportes (igual que para el Excel) y, al apretar
+**Publicar en la app**, manda las filas a este script. El script reescribe la
+hoja correspondiente y la PWA la lee como cualquier otra hoja pública.
+
+## 1. Dónde va
+
+Va en el proyecto de Apps Script del spreadsheet **REPORTE GLOBAL**:
+`https://docs.google.com/spreadsheets/d/1CG6jiQEjqU4FePm94Y2wPSRs6GaI5UIVuI5H4AkUNX0`
+
+1. Abrir esa hoja → **Extensiones → Apps Script**.
+2. Crear un archivo nuevo (`+` → Secuencia de comandos) y llamarlo `TidyBridge`.
+3. Pegar todo el contenido de `TidyBridge.gs`.
+4. Cambiar la línea:
+   ```js
+   const TOKEN = 'DISMAC-TIDY-2026-CAMBIAR';
+   ```
+   por una clave propia y larga. Es la misma que se escribe en Opciones de la
+   extensión.
+5. Guardar (Ctrl+S).
+
+> Puede convivir en el mismo proyecto que `AgregarTaller.gs`, pero son dos
+> implementaciones distintas y cada una tiene su propia URL `/exec`. Si se pega
+> en el mismo archivo, los `doPost` chocan: dejarlos en archivos separados.
+
+## 2. Publicar el Web App
+
+Igual que el anterior:
+
+1. **Implementar → Nueva implementación**.
+2. Engranaje → **Aplicación web**.
+3. Completar:
+   - **Descripción:** `Tidy Bridge`
+   - **Ejecutar como:** `Yo (tu cuenta)`
+   - **Quién tiene acceso:** `Cualquier persona`
+4. **Implementar** y autorizar.
+5. Copiar la **URL de la aplicación web** (termina en `/exec`).
+
+> Al cambiar el código hay que publicar **Nueva versión**; la URL no cambia.
+
+## 3. Comprobación rápida
+
+Abrir la URL `/exec` en el navegador. Tiene que responder:
+
+```json
+{"ok":true,"servicio":"TidyBridge","hojas":{"pendientes":"TIDY_PENDIENTES","sin_derivar":"TIDY_SIN_DERIVAR","fuera_horario":"TIDY_FUERA_HORARIO"}}
+```
+
+Si aparece el login de Google, el acceso quedó restringido: volver a implementar
+con **Cualquier persona**.
+
+## 4. Configurarla en la extensión
+
+1. Abrir **Opciones** de la extensión (clic derecho en el icono → Opciones).
+2. Desbloquear con el PIN.
+3. Bajar hasta la tarjeta **Publicar en la app**.
+4. Pegar la **URL `/exec`** y el **token** → **Guardar publicación**.
+5. Recargar la extensión si se acaba de actualizar (los permisos nuevos de
+   `script.google.com` se piden al recargar).
+
+Se guarda en `chrome.storage.local`, clave `dmcTidyPublicacion`, y sirve para
+los tres reportes.
+
+## 5. Qué escribe
+
+El script crea las hojas si no existen y **las reemplaza completas** en cada
+publicación (no acumula histórico). Cada hoja lleva una primera columna
+`Publicado` con la fecha y hora del envío.
+
+| Tipo enviado   | Hoja                 | Columnas                                                                 |
+| -------------- | -------------------- | ------------------------------------------------------------------------ |
+| `pendientes`   | `TIDY_PENDIENTES`    | las 16 de `COLUMNAS_PENDIENTES` en `reportes.js`                          |
+| `sin_derivar`  | `TIDY_SIN_DERIVAR`   | Regional, Cita, Orden, Técnico, Cliente, Ciudad, Estado, Fecha            |
+| `fuera_horario`| `TIDY_FUERA_HORARIO` | las 13 de `COLUMNAS_FUERA` en `reportes.js`                               |
+
+Cuerpo del POST:
+
+```json
+{ "token": "...", "tipo": "pendientes", "columnas": ["Regional", "..."], "filas": [["Santa Cruz", "..."]] }
+```
+
+Respuesta:
+
+```json
+{ "ok": true, "tipo": "pendientes", "hoja": "TIDY_PENDIENTES", "filas": 18 }
+```
+
+Si el token no coincide: `{ "ok": false, "error": "Token inválido" }`.
+
+## 6. Cómo lo lee la app
+
+La PWA tiene las tres hojas en `SHEETS_CONFIG` (`tidyPendientes`,
+`tidySinDerivar`, `tidyFueraHorario`) como **opcionales**: si no existen o están
+vacías, la app funciona igual y las tarjetas dicen «Sin datos publicados».
+Se leen por nombre con `/gviz/tqx=out:csv&sheet=...`, así que **no hace falta
+publicar la hoja como CSV ni compartirla de otra forma**: el spreadsheet ya es
+público de lectura como el resto.
+
+## 7. Seguridad
+
+Mismo modelo que `AgregarTaller.gs`: token en el cuerpo del POST, guardado en el
+`localStorage` de Chrome. Quien tenga la URL y el token puede reescribir esas
+tres hojas (no toca `REPORTE GLOBAL` ni las demás). Para revocar: cambiar
+`TOKEN` en el script, publicar **Nueva versión** y actualizar el token en
+Opciones de la extensión.

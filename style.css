@@ -618,4 +618,158 @@ body {
     .bottom-nav {
         max-width: 1200px;
     }
-}
+}
+/* ── Tidy Work (datos publicados por la extensión) ─────────────────────── */
+.tidy-toolbar {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 0 10px 10px 10px;
+}
+
+.tidy-toolbar input,
+.tidy-toolbar select {
+    padding: 9px 11px;
+    border: 1px solid #d8dee8;
+    border-radius: 10px;
+    font-family: 'Outfit', sans-serif;
+    font-size: 0.85rem;
+    background: #fff;
+    color: #111;
+    min-width: 0;
+}
+
+.tidy-toolbar input {
+    flex: 1 1 190px;
+}
+
+.tidy-btn {
+    padding: 9px 13px;
+    border: 1px solid #E31837;
+    border-radius: 10px;
+    background: #E31837;
+    color: #fff;
+    font-family: 'Outfit', sans-serif;
+    font-weight: 700;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+.tidy-panel {
+    margin: 0 10px 10px 10px;
+    padding: 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #fff;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+}
+
+.tidy-regiones-acciones {
+    display: flex;
+    gap: 6px;
+    width: 100%;
+    margin-bottom: 2px;
+}
+
+.tidy-regiones-acciones button {
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #334155;
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-family: 'Outfit', sans-serif;
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.tidy-region-check {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.82rem;
+    color: #334155;
+    cursor: pointer;
+}
+
+.tidy-resumen {
+    padding: 0 10px 10px 10px;
+    font-size: 0.85rem;
+    color: #475569;
+}
+
+.tidy-tabla-scroll {
+    overflow-x: auto;
+    padding: 0 10px 20px 10px;
+    -webkit-overflow-scrolling: touch;
+}
+
+.tidy-tabla {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.78rem;
+    background: #fff;
+    border-radius: 12px;
+    overflow: hidden;
+    min-width: 760px;
+}
+
+.tidy-tabla th {
+    background: #111;
+    color: #fff;
+    text-align: left;
+    padding: 8px;
+    white-space: nowrap;
+    font-weight: 700;
+}
+
+.tidy-tabla td {
+    border-bottom: 1px solid #eef2f7;
+    padding: 8px;
+    vertical-align: top;
+    color: #1e293b;
+}
+
+.tidy-tabla tr:nth-child(even) td {
+    background: #fafafa;
+}
+
+.tidy-badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #eef2f7;
+    color: #334155;
+    font-size: 0.7rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.tidy-badge-rojo {
+    background: #fee2e2;
+    color: #b91c1c;
+}
+
+.tidy-badge-ambar {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.tidy-vacio {
+    margin: 0 10px 20px 10px;
+    padding: 18px;
+    border: 1px dashed #cbd5e1;
+    border-radius: 12px;
+    color: #64748b;
+    text-align: center;
+    font-size: 0.9rem;
+}
+
+@media (max-width: 640px) {
+    .tidy-toolbar input {
+        flex: 1 1 100%;
+    }
+}
