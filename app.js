@@ -3931,6 +3931,74 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (/la paz|el alto|viacha/i.test(c)) return 'La Paz';
         return 'Sin regional';
     }
+    function tidyFechaPublicado(fila) {
+        const raw = tidyVal(fila, 'Publicado', 'Publicado en', 'Fecha publicación');
+        if (!raw) return null;
+        let m = raw.match(/^Date\((\d+),(\d+),(\d+)(?:,(\d+),(\d+),(\d+))?\)$/);
+        if (m) return new Date(+m[1], +m[2], +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+        m = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+        if (m) {
+            const a = +m[1];
+            const b = +m[2];
+            const anio = +m[3];
+            const hh = +(m[4] || 0);
+            const mi = +(m[5] || 0);
+            const ss = +(m[6] || 0);
+            const armar = (dia, mes) => new Date(anio, mes - 1, dia, hh, mi, ss);
+            const candidatos = [];
+            if (a <= 31 && b <= 12) candidatos.push(armar(a, b));
+            if (b <= 31 && a <= 12) candidatos.push(armar(b, a));
+            if (!candidatos.length) return null;
+            const ahora = Date.now();
+            const plausible = candidatos.filter((d) => d.getTime() <= ahora + 3600000 && d.getTime() >= ahora - 30 * 86400000);
+            if (plausible.length) return plausible.sort((x, y) => Math.abs(ahora - x.getTime()) - Math.abs(ahora - y.getTime()))[0];
+            return candidatos[0];
+        }
+        const iso = Date.parse(raw);
+        return Number.isNaN(iso) ? null : new Date(iso);
+    }
+    function tidyUltimaPublicacion() {
+        let max = null;
+        [...appTidyPendientes, ...appTidySinDerivar, ...appTidyFueraHorario].forEach((f) => {
+            const d = tidyFechaPublicado(f);
+            if (d && (!max || d.getTime() > max.getTime())) max = d;
+        });
+        return max;
+    }
+    function tidyTextoFecha(d) {
+        const hoy = new Date();
+        const hhmm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+        if (d.toDateString() === hoy.toDateString()) return 'hoy ' + hhmm;
+        const ayer = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 1);
+        if (d.toDateString() === ayer.toDateString()) return 'ayer ' + hhmm;
+        return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + ' ' + hhmm;
+    }
+    function tidyHace(d) {
+        const min = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
+        if (min < 2) return 'recién';
+        if (min < 60) return 'hace ' + min + ' min';
+        const horas = Math.round(min / 60);
+        if (horas < 24) return 'hace ' + horas + ' h';
+        const dias = Math.round(horas / 24);
+        return 'hace ' + dias + (dias === 1 ? ' día' : ' días');
+    }
+    function tidyFrescura(ultima) {
+        if (!ultima) return { clase: '', texto: 'Sin datos publicados todavía. Publicá desde la extensión.' };
+        const base = 'Actualizado ' + tidyTextoFecha(ultima) + ' · ' + tidyHace(ultima);
+        const horas = (Date.now() - ultima.getTime()) / 3600000;
+        if (horas <= 12) return { clase: 'tidy-frescura-ok', texto: base };
+        if (horas <= 24) return { clase: 'tidy-frescura-ambar', texto: base + '. El último tramo automático no llegó a publicar.' };
+        return { clase: 'tidy-frescura-rojo', texto: base + '. La publicación automática dejó de correr.' };
+    }
+    function actualizarFrescuraTidy() {
+        const f = tidyFrescura(tidyUltimaPublicacion());
+        ['tidy-pend-frescura', 'tidy-citas-frescura'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.className = 'tidy-frescura ' + f.clase;
+            el.textContent = f.texto;
+        });
+    }
     function tidyOpciones(destino, valores, actual, etiqueta) {
         if (!destino) return;
         const previo = actual || '';
@@ -3974,10 +4042,20 @@ document.addEventListener('DOMContentLoaded', async () => {
         const pend = appTidyPendientes.length;
         const sin = appTidySinDerivar.length;
         const fuera = appTidyFueraHorario.length;
+        const ultima = tidyUltimaPublicacion();
+        const sello = ultima ? ' · act. ' + tidyTextoFecha(ultima) : '';
+        const claseSello = ultima ? (tidyFrescura(ultima).clase || '') : '';
         const cP = document.getElementById('tidy-card-pend');
         const cC = document.getElementById('tidy-card-citas');
-        if (cP) cP.textContent = pend ? (pend + (pend === 1 ? ' pendiente' : ' pendientes')) : 'Sin datos publicados';
-        if (cC) cC.textContent = (sin || fuera) ? (sin + ' sin derivar · ' + fuera + ' fuera') : 'Sin datos publicados';
+        if (cP) {
+            cP.textContent = (pend ? (pend + (pend === 1 ? ' pendiente' : ' pendientes')) : 'Sin datos publicados') + sello;
+            cP.className = 'card-subtitle ' + claseSello;
+        }
+        if (cC) {
+            cC.textContent = ((sin || fuera) ? (sin + ' sin derivar · ' + fuera + ' fuera') : 'Sin datos publicados') + sello;
+            cC.className = 'card-subtitle ' + claseSello;
+        }
+        actualizarFrescuraTidy();
     }
     function renderTidyPendientes() {
         const resumen = document.getElementById('tidy-pend-resumen');

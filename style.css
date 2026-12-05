@@ -695,6 +695,49 @@ body {
     cursor: pointer;
 }
 
+.tidy-frescura {
+    margin: 0 10px 10px 10px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    background: #f1f5f9;
+    color: #475569;
+    border: 1px solid #e2e8f0;
+}
+
+.tidy-frescura-ok {
+    background: #ecfdf5;
+    color: #047857;
+    border-color: #a7f3d0;
+}
+
+.tidy-frescura-ambar {
+    background: #fffbeb;
+    color: #b45309;
+    border-color: #fde68a;
+}
+
+.tidy-frescura-rojo {
+    background: #fef2f2;
+    color: #b91c1c;
+    border-color: #fecaca;
+}
+
+.card-subtitle.tidy-frescura-ambar {
+    color: #b45309;
+    background: transparent;
+    border: 0;
+    padding: 0;
+}
+
+.card-subtitle.tidy-frescura-rojo {
+    color: #b91c1c;
+    background: transparent;
+    border: 0;
+    padding: 0;
+}
+
 .tidy-resumen {
     padding: 0 10px 10px 10px;
     font-size: 0.85rem;
