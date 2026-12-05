@@ -3901,11 +3901,19 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // ── Tidy Work (datos publicados por la extensión) ──────────────────────
     const REGIONALES_TIDY = ['Santa Cruz', 'Tarija', 'Chuquisaca', 'Beni', 'Potosí', 'Oruro'];
-    const tidyPendFiltro = { regionales: new Set(REGIONALES_TIDY), texto: '', marca: '', estado: '' };
+    const tidyPendFiltro = { regionales: new Set(REGIONALES_TIDY), texto: '', marca: '', estado: '', tipo: '' };
     const tidyCitasFiltro = { regionales: new Set(REGIONALES_TIDY), texto: '', tipo: 'todas' };
 
     function tidyNorm(s) {
         return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
+    }
+    // Tipo de orden: misma clasificación que la extensión (el resto cuenta como servicio técnico).
+    function tidyCategoriaTipo(texto) {
+        const t = tidyNorm(texto);
+        if (/instalac/.test(t)) return 'instalacion';
+        if (/transp/.test(t)) return 'transporte';
+        if (/marca/.test(t)) return 'marca';
+        return 'servicio';
     }
     function tidyVal(row, ...claves) {
         if (!row) return '';
@@ -4062,26 +4070,33 @@ document.addEventListener('DOMContentLoaded', async () => {
         const tabla = document.getElementById('tidy-pend-tabla');
         if (!resumen || !tabla) return;
         renderRegionalesTidy('pend');
-        const filas = appTidyPendientes.map((f) => ({
-            regional: tidyRegion(f),
-            orden: tidyVal(f, 'Orden', 'OrdenTrabajo', 'NroTrabajo', 'WO'),
-            marca: tidyVal(f, 'Marca', 'NombreMarca'),
-            producto: tidyVal(f, 'Producto', 'NombreSKU', 'ProductoSKU'),
-            ciudad: tidyVal(f, 'Ciudad'),
-            cliente: tidyVal(f, 'Cliente', 'NombreCuenta', 'Cuenta'),
-            estado: tidyVal(f, 'Estado'),
-            tecnico: tidyVal(f, 'Técnico', 'Tecnico', 'NombreTecnico'),
-            dias: tidyVal(f, 'Días taller', 'DiasTaller', 'DíasTaller')
-        }));
+        const filas = appTidyPendientes.map((f) => {
+            const tipo = tidyVal(f, 'Tipo', 'Tipo orden', 'TipoOrden', 'Trabajo realizado', 'TrabajoRealizado');
+            return {
+                regional: tidyRegion(f),
+                orden: tidyVal(f, 'Orden', 'OrdenTrabajo', 'NroTrabajo', 'WO'),
+                marca: tidyVal(f, 'Marca', 'NombreMarca'),
+                producto: tidyVal(f, 'Producto', 'NombreSKU', 'ProductoSKU'),
+                ciudad: tidyVal(f, 'Ciudad'),
+                cliente: tidyVal(f, 'Cliente', 'NombreCuenta', 'Cuenta'),
+                estado: tidyVal(f, 'Estado'),
+                tecnico: tidyVal(f, 'Técnico', 'Tecnico', 'NombreTecnico'),
+                dias: tidyVal(f, 'Días taller', 'DiasTaller', 'DíasTaller'),
+                tipo: tipo,
+                categoria: tidyCategoriaTipo(tipo)
+            };
+        });
         tidyOpciones(document.getElementById('tidy-pend-marca'), filas.map((f) => f.marca), tidyPendFiltro.marca, 'Todas las marcas');
         tidyOpciones(document.getElementById('tidy-pend-estado'), filas.map((f) => f.estado), tidyPendFiltro.estado, 'Todos los estados');
         const texto = tidyNorm(tidyPendFiltro.texto);
         const marca = tidyNorm(tidyPendFiltro.marca);
         const estado = tidyNorm(tidyPendFiltro.estado);
+        const tipoFiltro = tidyPendFiltro.tipo;
         const visibles = filas.filter((f) => tidyPendFiltro.regionales.has(f.regional)
-            && (!texto || tidyNorm([f.orden, f.cliente, f.producto, f.ciudad, f.tecnico].join(' ')).includes(texto))
+            && (!texto || tidyNorm([f.orden, f.cliente, f.producto, f.ciudad, f.tecnico, f.tipo].join(' ')).includes(texto))
             && (!marca || tidyNorm(f.marca) === marca)
-            && (!estado || tidyNorm(f.estado) === estado));
+            && (!estado || tidyNorm(f.estado) === estado)
+            && (!tipoFiltro || f.categoria === tipoFiltro));
         resumen.innerHTML = '<strong>' + visibles.length + '</strong> de ' + filas.length + ' pendientes · ' + tidyPendFiltro.regionales.size + ' regionales seleccionadas';
         if (!filas.length) {
             tabla.innerHTML = '<div class="tidy-vacio">Sin datos publicados todavía. Publicá desde la extensión.</div>';
@@ -4203,6 +4218,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
         if (e.target.id === 'tidy-pend-marca') { tidyPendFiltro.marca = e.target.value; renderTidyPendientes(); }
         if (e.target.id === 'tidy-pend-estado') { tidyPendFiltro.estado = e.target.value; renderTidyPendientes(); }
+        if (e.target.id === 'tidy-pend-tipo') { tidyPendFiltro.tipo = e.target.value; renderTidyPendientes(); }
         if (e.target.id === 'tidy-citas-tipo') { tidyCitasFiltro.tipo = e.target.value; renderTidyCitas(); }
     });
     document.addEventListener('input', (e) => {

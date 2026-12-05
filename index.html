@@ -595,6 +595,13 @@
                 <input type="search" id="tidy-pend-buscar" placeholder="Buscar orden, cliente, producto…" autocomplete="off">
                 <select id="tidy-pend-marca"><option value="">Todas las marcas</option></select>
                 <select id="tidy-pend-estado"><option value="">Todos los estados</option></select>
+                <select id="tidy-pend-tipo">
+                    <option value="">Todos los tipos</option>
+                    <option value="instalacion">Instalación</option>
+                    <option value="servicio">Servicio técnico</option>
+                    <option value="marca">Marca</option>
+                    <option value="transporte">Transporte</option>
+                </select>
             </div>
             <div id="tidy-pend-regionales" class="tidy-panel hidden"></div>
             <div id="tidy-pend-resumen" class="tidy-resumen"></div>
@@ -652,7 +659,7 @@
         </form>
     </div>
 
-    <script src="app.js?v=72"></script>
+    <script src="app.js?v=73"></script>
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
