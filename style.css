@@ -656,6 +656,11 @@ body {
     cursor: pointer;
 }
 
+.tidy-btn-sec {
+    background: #fff;
+    color: #E31837;
+}
+
 .tidy-panel {
     margin: 0 10px 10px 10px;
     padding: 12px;
@@ -744,10 +749,29 @@ body {
     color: #475569;
 }
 
+.tidy-resumen-regiones {
+    margin-top: 4px;
+    font-size: 0.76rem;
+    color: #64748b;
+}
+
 .tidy-tabla-scroll {
-    overflow-x: auto;
+    overflow: auto;
     padding: 0 10px 20px 10px;
     -webkit-overflow-scrolling: touch;
+}
+
+.tidy-tabla-scroll::-webkit-scrollbar {
+    height: 10px;
+}
+
+.tidy-tabla-scroll::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 999px;
+}
+
+.tidy-tabla-citas {
+    min-width: 680px;
 }
 
 .tidy-tabla {

@@ -3902,7 +3902,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     // ── Tidy Work (datos publicados por la extensión) ──────────────────────
     const REGIONALES_TIDY = ['Santa Cruz', 'Tarija', 'Chuquisaca', 'Beni', 'Potosí', 'Oruro'];
     const tidyPendFiltro = { regionales: new Set(REGIONALES_TIDY), texto: '', marca: '', estado: '', tipo: '' };
-    const tidyCitasFiltro = { regionales: new Set(REGIONALES_TIDY), texto: '', tipo: 'todas' };
+    // Regionales que existen en Dismac pero no son "mías": se pueden elegir igual.
+    const REGIONALES_EXTRA = ['Cochabamba', 'La Paz', 'Pando'];
+    const tidyCitasFiltro = { regionales: new Set(REGIONALES_TIDY), texto: '', tipo: 'todas', fecha: '' };
 
     function tidyNorm(s) {
         return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
@@ -4020,7 +4022,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!cont) return;
         const set = cual === 'pend' ? tidyPendFiltro.regionales : tidyCitasFiltro.regionales;
         const datos = cual === 'pend' ? appTidyPendientes : [...appTidySinDerivar, ...appTidyFueraHorario];
-        const regiones = [...new Set([...REGIONALES_TIDY, ...datos.map(tidyRegion)])].filter((r) => r && r !== 'Sin regional');
+        const regiones = [...new Set([...REGIONALES_TIDY, ...REGIONALES_EXTRA, ...datos.map(tidyRegion)])]
+            .filter((r) => r && r !== 'Sin regional')
+            .sort((a, b) => a.localeCompare(b, 'es'));
         cont.innerHTML = '';
         const barra = document.createElement('div');
         barra.className = 'tidy-regiones-acciones';
@@ -4032,7 +4036,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         ninguna.type = 'button';
         ninguna.textContent = 'Ninguna';
         ninguna.dataset.tidyRegionNone = cual;
-        barra.append(todas, ninguna);
+        const mias = document.createElement('button');
+        mias.type = 'button';
+        mias.textContent = 'Solo mías';
+        mias.dataset.tidyRegionMine = cual;
+        barra.append(todas, ninguna, mias);
         cont.append(barra);
         regiones.forEach((r) => {
             const lab = document.createElement('label');
@@ -4064,6 +4072,62 @@ document.addEventListener('DOMContentLoaded', async () => {
             cC.className = 'card-subtitle ' + claseSello;
         }
         actualizarFrescuraTidy();
+    }
+    // --- Exportación a Excel (CSV con ";" y BOM: Excel lo abre en columnas) ---
+    let tidyPendVisibles = [];
+    let tidyCitasVisibles = [];
+    function tidyExportarExcel(nombre, cabeceras, filas) {
+        const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+        const lineas = [cabeceras.map(esc).join(';')].concat(filas.map((f) => f.map(esc).join(';')));
+        const blob = new Blob(['\uFEFF' + lineas.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = nombre;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+    function tidySelloArchivo() {
+        const d = new Date();
+        const p = (n) => String(n).padStart(2, '0');
+        return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes());
+    }
+    function exportarTidyPendientes() {
+        if (!tidyPendVisibles.length) return;
+        tidyExportarExcel('Tidy-pendientes-' + tidySelloArchivo() + '.csv',
+            ['Regional', 'Orden', 'Marca', 'Producto', 'Ciudad', 'Cliente', 'Estado', 'Técnico', 'Días taller', 'Tipo'],
+            tidyPendVisibles.map((f) => [f.regional, f.orden, f.marca, f.producto, f.ciudad, f.cliente, f.estado, f.tecnico, f.dias, f.tipo]));
+    }
+    function exportarTidyCitas() {
+        if (!tidyCitasVisibles.length) return;
+        tidyExportarExcel('Tidy-citas-' + tidySelloArchivo() + '.csv',
+            ['Tipo', 'Regional', 'Cita', 'Orden', 'Técnico', 'Cliente', 'Ciudad', 'Estado', 'Programado', 'Trabajo / motivo'],
+            tidyCitasVisibles.map((f) => [f.tipo, f.regional, f.cita, f.orden, f.tecnico, f.cliente, f.ciudad, f.estado, f.programado, f.trabajo]));
+    }
+    // Fecha de la cita: acepta dd/mm/yyyy, yyyy-mm-dd y Date(2026,11,5) de Google.
+    function tidyFechaDeTexto(txt) {
+        const s = String(txt || '');
+        const g = s.match(/^Date\((\d{4}),(\d{1,2}),(\d{1,2})/);
+        if (g) return g[1] + '-' + String(Number(g[2]) + 1).padStart(2, '0') + '-' + String(Number(g[3])).padStart(2, '0');
+        const dmy = s.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+        if (dmy) return dmy[3] + '-' + String(Number(dmy[2])).padStart(2, '0') + '-' + String(Number(dmy[1])).padStart(2, '0');
+        const iso = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+        if (iso) return iso[1] + '-' + iso[2] + '-' + iso[3];
+        return '';
+    }
+    function tidyFechaCorta(clave) {
+        return clave ? clave.slice(8, 10) + '/' + clave.slice(5, 7) + '/' + clave.slice(0, 4) : '';
+    }
+    function tidyFechasCitas(sel, filas) {
+        if (!sel) return;
+        const claves = [...new Set(filas.map((f) => f.fecha).filter(Boolean))].sort();
+        sel.innerHTML = '';
+        sel.append(new Option('Todas las fechas', ''));
+        claves.forEach((c) => sel.append(new Option(tidyFechaCorta(c), c)));
+        sel.value = claves.includes(tidyCitasFiltro.fecha) ? tidyCitasFiltro.fecha : '';
+        tidyCitasFiltro.fecha = sel.value;
     }
     function renderTidyPendientes() {
         const resumen = document.getElementById('tidy-pend-resumen');
@@ -4097,12 +4161,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             && (!marca || tidyNorm(f.marca) === marca)
             && (!estado || tidyNorm(f.estado) === estado)
             && (!tipoFiltro || f.categoria === tipoFiltro));
+        tidyPendVisibles = visibles;
         resumen.innerHTML = '<strong>' + visibles.length + '</strong> de ' + filas.length + ' pendientes · ' + tidyPendFiltro.regionales.size + ' regionales seleccionadas';
         if (!filas.length) {
+            tidyPendVisibles = [];
             tabla.innerHTML = '<div class="tidy-vacio">Sin datos publicados todavía. Publicá desde la extensión.</div>';
             return;
         }
         if (!visibles.length) {
+            tidyPendVisibles = [];
             tabla.innerHTML = '<div class="tidy-vacio">No hay pendientes con esos filtros.</div>';
             return;
         }
@@ -4152,22 +4219,33 @@ document.addEventListener('DOMContentLoaded', async () => {
             trabajo: [tidyVal(f, 'Inicio trabajo'), tidyVal(f, 'Fin trabajo')].filter(Boolean).join(' – ')
                 + (tidyVal(f, 'Motivo') ? ' · ' + tidyVal(f, 'Motivo') : '')
         }));
+        [...sin, ...fuera].forEach((f) => { f.fecha = tidyFechaDeTexto(f.programado); });
         const filas = [...sin, ...fuera];
+        tidyFechasCitas(document.getElementById('tidy-citas-fecha'), filas);
         const texto = tidyNorm(tidyCitasFiltro.texto);
         const tipo = tidyCitasFiltro.tipo;
+        const fecha = tidyCitasFiltro.fecha;
         const visibles = filas.filter((f) => tidyCitasFiltro.regionales.has(f.regional)
+            && (!fecha || f.fecha === fecha)
             && (tipo === 'todas' || (tipo === 'sin_derivar' && f.tipo === 'Sin derivar') || (tipo === 'fuera' && f.tipo === 'Fuera de horario'))
             && (!texto || tidyNorm([f.cita, f.orden, f.cliente, f.ciudad, f.tecnico, f.estado, f.programado, f.trabajo].join(' ')).includes(texto)));
-        resumen.innerHTML = '<strong>' + sin.length + '</strong> sin derivar · <strong>' + fuera.length + '</strong> fuera de horario · ' + tidyCitasFiltro.regionales.size + ' regionales seleccionadas';
+        tidyCitasVisibles = visibles;
+        const regionesTxt = tidyCitasFiltro.regionales.size
+            ? [...tidyCitasFiltro.regionales].sort((a, b) => a.localeCompare(b, 'es')).join(', ')
+            : 'ninguna';
+        resumen.innerHTML = '<strong>' + visibles.length + '</strong> de ' + filas.length + ' citas · ' + sin.length + ' sin derivar · ' + fuera.length + ' fuera de horario'
+            + '<div class="tidy-resumen-regiones">Regionales: ' + escapeHTML(regionesTxt) + '</div>';
         if (!filas.length) {
+            tidyCitasVisibles = [];
             tabla.innerHTML = '<div class="tidy-vacio">Sin datos publicados todavía. Publicá desde la extensión.</div>';
             return;
         }
         if (!visibles.length) {
+            tidyCitasVisibles = [];
             tabla.innerHTML = '<div class="tidy-vacio">No hay citas con esos filtros.</div>';
             return;
         }
-        tabla.innerHTML = '<div class="tidy-tabla-scroll"><table class="tidy-tabla"><thead><tr>'
+        tabla.innerHTML = '<div class="tidy-tabla-scroll"><table class="tidy-tabla tidy-tabla-citas"><thead><tr>'
             + '<th>Tipo</th><th>Regional</th><th>Cita</th><th>Orden</th><th>Técnico</th><th>Cliente</th><th>Ciudad</th><th>Estado</th><th>Programado</th><th>Trabajo / motivo</th>'
             + '</tr></thead><tbody>'
             + visibles.map((f) => '<tr>'
@@ -4196,7 +4274,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const set = cual === 'pend' ? tidyPendFiltro.regionales : tidyCitasFiltro.regionales;
             const datos = cual === 'pend' ? appTidyPendientes : [...appTidySinDerivar, ...appTidyFueraHorario];
             set.clear();
-            [...new Set([...REGIONALES_TIDY, ...datos.map(tidyRegion)])].forEach((r) => { if (r && r !== 'Sin regional') set.add(r); });
+            [...new Set([...REGIONALES_TIDY, ...REGIONALES_EXTRA, ...datos.map(tidyRegion)])].forEach((r) => { if (r && r !== 'Sin regional') set.add(r); });
             cual === 'pend' ? renderTidyPendientes() : renderTidyCitas();
         }
         const ninguna = e.target.closest('[data-tidy-region-none]');
@@ -4206,16 +4284,35 @@ document.addEventListener('DOMContentLoaded', async () => {
             set.clear();
             cual === 'pend' ? renderTidyPendientes() : renderTidyCitas();
         }
+        const mias = e.target.closest('[data-tidy-region-mine]');
+        if (mias) {
+            const cual = mias.dataset.tidyRegionMine;
+            const set = cual === 'pend' ? tidyPendFiltro.regionales : tidyCitasFiltro.regionales;
+            set.clear();
+            REGIONALES_TIDY.forEach((r) => set.add(r));
+            cual === 'pend' ? renderTidyPendientes() : renderTidyCitas();
+        }
+        if (e.target.id === 'tidy-citas-excel') exportarTidyCitas();
+        if (e.target.id === 'tidy-pend-excel') exportarTidyPendientes();
     });
     document.addEventListener('change', (e) => {
         const chk = e.target.closest('[data-tidy-region]');
         if (chk) {
             const cual = chk.dataset.tidyRegion;
             const set = cual === 'pend' ? tidyPendFiltro.regionales : tidyCitasFiltro.regionales;
-            if (chk.checked) set.add(chk.value); else set.delete(chk.value);
+            if (chk.checked) {
+                // Si todavía está la selección por defecto ("las mías"), la primera regional
+                // que se marca reemplaza la selección: se ve solo esa.
+                const esBase = set.size === REGIONALES_TIDY.length && REGIONALES_TIDY.every((r) => set.has(r));
+                if (esBase) set.clear();
+                set.add(chk.value);
+            } else {
+                set.delete(chk.value);
+            }
             cual === 'pend' ? renderTidyPendientes() : renderTidyCitas();
             return;
         }
+        if (e.target.id === 'tidy-citas-fecha') { tidyCitasFiltro.fecha = e.target.value; renderTidyCitas(); }
         if (e.target.id === 'tidy-pend-marca') { tidyPendFiltro.marca = e.target.value; renderTidyPendientes(); }
         if (e.target.id === 'tidy-pend-estado') { tidyPendFiltro.estado = e.target.value; renderTidyPendientes(); }
         if (e.target.id === 'tidy-pend-tipo') { tidyPendFiltro.tipo = e.target.value; renderTidyPendientes(); }

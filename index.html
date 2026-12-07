@@ -602,6 +602,7 @@
                     <option value="marca">Marca</option>
                     <option value="transporte">Transporte</option>
                 </select>
+                <button type="button" class="tidy-btn tidy-btn-sec" id="tidy-pend-excel">Descargar Excel</button>
             </div>
             <div id="tidy-pend-regionales" class="tidy-panel hidden"></div>
             <div id="tidy-pend-resumen" class="tidy-resumen"></div>
@@ -623,6 +624,10 @@
                     <option value="sin_derivar">Sin derivar</option>
                     <option value="fuera">Fuera de horario</option>
                 </select>
+                <select id="tidy-citas-fecha">
+                    <option value="">Todas las fechas</option>
+                </select>
+                <button type="button" class="tidy-btn tidy-btn-sec" id="tidy-citas-excel">Descargar Excel</button>
             </div>
             <div id="tidy-citas-regionales" class="tidy-panel hidden"></div>
             <div id="tidy-citas-resumen" class="tidy-resumen"></div>
@@ -659,7 +664,7 @@
         </form>
     </div>
 
-    <script src="app.js?v=73"></script>
+    <script src="app.js?v=74"></script>
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
