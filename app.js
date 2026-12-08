@@ -4439,16 +4439,24 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
+    // Publicación de reportes de Tidy desactivada el 2026-12-08: el puente no resultó funcional.
+    // Para reactivarla: poner TIDY_ACTIVO = true y devolver las dos tarjetas en index.html.
+    const TIDY_ACTIVO = false;
+
     async function loadAllData() {
         const hojas = [
             { clave: 'talleres', cfg: SHEETS_CONFIG.talleres, obligatoria: true },
             { clave: 'seguimiento', cfg: SHEETS_CONFIG.seguimiento, obligatoria: true },
             { clave: 'encuesta', cfg: SHEETS_CONFIG.encuesta, obligatoria: false },
-            { clave: 'transporte', cfg: SHEETS_CONFIG.transporte, obligatoria: false },
-            { clave: 'tidyPendientes', cfg: SHEETS_CONFIG.tidyPendientes, obligatoria: false },
-            { clave: 'tidySinDerivar', cfg: SHEETS_CONFIG.tidySinDerivar, obligatoria: false },
-            { clave: 'tidyFueraHorario', cfg: SHEETS_CONFIG.tidyFueraHorario, obligatoria: false }
+            { clave: 'transporte', cfg: SHEETS_CONFIG.transporte, obligatoria: false }
         ];
+        if (TIDY_ACTIVO) {
+            hojas.push(
+                { clave: 'tidyPendientes', cfg: SHEETS_CONFIG.tidyPendientes, obligatoria: false },
+                { clave: 'tidySinDerivar', cfg: SHEETS_CONFIG.tidySinDerivar, obligatoria: false },
+                { clave: 'tidyFueraHorario', cfg: SHEETS_CONFIG.tidyFueraHorario, obligatoria: false }
+            );
+        }
 
         setSyncStatus('cargando', 'Sincronizando datos…');
 

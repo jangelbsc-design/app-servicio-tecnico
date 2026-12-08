@@ -135,32 +135,12 @@
                 </button>
 
 
-                <!-- Tidy · Pendientes -->
-                <button class="dash-card stitch-card" data-action="view-tidy-pendientes">
-                    <div class="card-icon-wrapper override-icon" style="background:#fee2e2; color:#E31837;">
-                        <i class="bi bi-box-seam" style="font-size:1.8rem;"></i>
-                    </div>
-                    <div class="card-text-container" style="text-align: left; flex: 1;">
-                        <span class="card-title">Tidy · Pendientes</span>
-                        <span class="card-subtitle" id="tidy-card-pend">Sin datos publicados</span>
-                    </div>
-                    <i class="bi bi-chevron-right card-arrow"
-                        style="color: #111; font-weight: bold; font-size: 1.4rem;"></i>
-                </button>
-
-                <!-- Tidy · Citas -->
-                <button class="dash-card stitch-card" data-action="view-tidy-citas">
-                    <div class="card-icon-wrapper override-icon" style="background:#fef3c7; color:#b45309;">
-                        <i class="bi bi-calendar2-check" style="font-size:1.8rem;"></i>
-                    </div>
-                    <div class="card-text-container" style="text-align: left; flex: 1;">
-                        <span class="card-title">Tidy · Citas</span>
-                        <span class="card-subtitle" id="tidy-card-citas">Sin datos publicados</span>
-                    </div>
-                    <i class="bi bi-chevron-right card-arrow"
-                        style="color: #111; font-weight: bold; font-size: 1.4rem;"></i>
-                </button>
-
+                <!--
+                    Tarjetas de Tidy (Pendientes / Citas) retiradas el 2026-12-08:
+                    la publicación desde la extensión no resultó funcional.
+                    Para reponerlas, recuperar este bloque desde el historial de git (v74)
+                    y poner TIDY_ACTIVO = true en app.js.
+                -->
 
                 <!-- Última Modificación -->
                 <button class="dash-card stitch-card admin-only hidden" data-action="view-ultima-modificacion">
@@ -664,7 +644,7 @@
         </form>
     </div>
 
-    <script src="app.js?v=74"></script>
+    <script src="app.js?v=75"></script>
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
