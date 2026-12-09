@@ -6,6 +6,10 @@ const USERS_SHEET_CONFIG = {
     gid: '932622720'
 };
 
+// Publicación de reportes de Tidy desactivada el 2026-12-08: el puente no resultó funcional.
+// Para reactivarla: poner TIDY_ACTIVO = true y devolver las dos tarjetas en index.html.
+const TIDY_ACTIVO = false;
+
 const SHEETS_CONFIG = {
     talleres: {
         id: '1wV3Ch5U-HWfsnvDoc56mL-4JCy22e7STdYzvJgFoI2I',
@@ -4438,10 +4442,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             ordenesEnriquecidasAdicionales: appOrdersData.filter(o => o.adicionalesEnriched).length
         });
     }
-
-    // Publicación de reportes de Tidy desactivada el 2026-12-08: el puente no resultó funcional.
-    // Para reactivarla: poner TIDY_ACTIVO = true y devolver las dos tarjetas en index.html.
-    const TIDY_ACTIVO = false;
 
     async function loadAllData() {
         const hojas = [
