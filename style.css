@@ -88,6 +88,77 @@ body {
     gap: 1rem;
 }
 
+/* Pastilla de frescura de datos: verde <= 30 min, ámbar <= 2 h, rojo más viejo/sin datos. */
+.freshness-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: auto;
+    padding: 6px 10px;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #475569;
+    font-family: 'Outfit', sans-serif;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.freshness-pill:hover {
+    border-color: #cbd5e1;
+    box-shadow: 0 3px 9px rgba(0, 0, 0, 0.08);
+}
+
+.freshness-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #94a3b8;
+    flex-shrink: 0;
+}
+
+.freshness-text {
+    white-space: nowrap;
+}
+
+.freshness-pill.ok .freshness-dot {
+    background: #16a34a;
+    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14);
+}
+
+.freshness-pill.warn .freshness-dot {
+    background: #d97706;
+    box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.14);
+}
+
+.freshness-pill.bad .freshness-dot {
+    background: #dc2626;
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14);
+}
+
+.freshness-pill.cargando .freshness-dot {
+    animation: freshnessPulse 0.9s ease-in-out infinite;
+}
+
+@keyframes freshnessPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.75); }
+}
+
+@media (max-width: 420px) {
+    .freshness-prefix {
+        display: none;
+    }
+
+    .freshness-pill {
+        padding: 6px 9px;
+    }
+}
+
 /* Main Content */
 .main-content {
     padding: 1.5rem;
@@ -519,7 +590,7 @@ body {
     background: #ffffff;
     border-top: 1px solid #f1f5f9;
     display: flex;
-    justify-content: center;
+    justify-content: space-around;
     align-items: center;
     padding: 0.75rem 0;
     z-index: 100;
@@ -529,12 +600,19 @@ body {
     background: none;
     border: none;
     display: flex;
+    flex: 1 1 0;
+    min-width: 0;
     flex-direction: column;
     align-items: center;
     color: #9ca3af;
     cursor: pointer;
     font-family: inherit;
     gap: 0.3rem;
+    padding: 0 2px;
+}
+
+.nav-btn span {
+    white-space: nowrap;
 }
 
 .nav-btn.active {

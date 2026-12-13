@@ -78,6 +78,12 @@ const FETCH_REINTENTOS = 1;
 // Respaldo local del último volcado, para poder ver la app sin conexión.
 const CACHE_DATOS_KEY = 'dismatec_datos_cache_v1';
 
+// Librerías pesadas: se cargan solo al abrir Reportes o exportar un PDF.
+const CDN_CHART_JS = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
+const CDN_JSPDF = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';
+const CDN_JSPDF_AUTOTABLE = 'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js';
+const scriptsCargados = {};
+
 // Normaliza rol y regional: minúsculas, sin acentos y sin espacios sobrantes
 // (así "Regional", "REGIONAL" o "Súcre" se comparan igual).
 function normalizarRol(valor) {
@@ -193,6 +199,55 @@ function escapeHTML(str) {
 // Igual que escapeHTML pero también escapa comillas: para interpolar en atributos.
 function escapeAttr(str) {
     return escapeHTML(str).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Devuelve una URL http(s) segura para abrir un mapa. Si el dato de la hoja
+// no es una URL válida, cae en una búsqueda de Google Maps por nombre.
+function urlMapaSegura(valor, etiqueta) {
+    const raw = (valor || '').toString().trim();
+    if (!raw) return '';
+    if (/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(raw)) {
+        return `https://www.google.com/maps?q=${raw.replace(/\s+/g, '')}`;
+    }
+    try {
+        const tieneEsquema = /^[a-z][a-z0-9+.-]*:/i.test(raw);
+        const u = new URL(tieneEsquema ? raw : 'https://' + raw);
+        if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
+    } catch (err) {
+        // Se usa la búsqueda por nombre como respaldo.
+    }
+    return `https://www.google.com/maps?q=${encodeURIComponent(etiqueta || 'ubicación')}`;
+}
+
+// Carga diferida de scripts de CDN, con cache de promesas para no duplicar pedidos.
+function cargarScript(url) {
+    if (scriptsCargados[url]) return scriptsCargados[url];
+    scriptsCargados[url] = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = url;
+        script.async = true;
+        script.onload = () => resolve();
+        script.onerror = () => {
+            delete scriptsCargados[url];
+            script.remove();
+            reject(new Error('No se pudo cargar ' + url));
+        };
+        document.head.appendChild(script);
+    });
+    return scriptsCargados[url];
+}
+
+async function asegurarChart() {
+    if (!window.Chart) await cargarScript(CDN_CHART_JS);
+    return window.Chart;
+}
+
+async function asegurarPdf() {
+    if (!window.jspdf || !window.jspdf.jsPDF) await cargarScript(CDN_JSPDF);
+    if (!window.jspdf || !window.jspdf.jsPDF || !window.jspdf.jsPDF.API || !window.jspdf.jsPDF.API.autoTable) {
+        await cargarScript(CDN_JSPDF_AUTOTABLE);
+    }
+    return window.jspdf;
 }
 
 function mesValido(mes) {
@@ -569,6 +624,9 @@ let estadosCurrentOrdenes = null;
 let estadosCurrentOpciones = null;
 let encuestaCurrentRegion = null;
 let encuestaFiltroStatus = 'todas';
+let ultimaSincronizacion = null;
+const ACCIONES_SIN_HISTORIAL = new Set(['agregar-taller', 'editar-taller', 'conexion-taller']);
+const ACCIONES_SOLO_ADMIN = new Set(['view-reportes', 'view-encuesta', 'view-ejecutivo', 'view-ultima-modificacion', 'view-escalamientos']);
 // ────────────────────────────────────────────────────────────────────────────
 
 debugLog("🔧 APP.JS CARGADO");
@@ -724,6 +782,87 @@ document.addEventListener('DOMContentLoaded', async () => {
     let escFiltro = 'todas';
     // Vista a la que regresa el botón "Volver" de #view-details (talleres o protocolo).
     let detailsBackView = null;
+
+    // ── Historial de navegación (botón Atrás de Android / navegador) ────────
+    function profundidadHistorial() {
+        return Number(history.state && history.state.__depth) || 0;
+    }
+
+    try {
+        history.replaceState({ accion: 'go-home', __depth: 0 }, '', window.location.href);
+    } catch (err) {
+        debugLog('No se pudo inicializar el historial:', err);
+    }
+
+    function navegarConAccion(action) {
+        if (!action) return;
+        if (ACCIONES_SOLO_ADMIN.has(action) && !isAdmin()) return;
+        if (ACCIONES_SIN_HISTORIAL.has(action)) {
+            handleNavigation(action);
+            return;
+        }
+        const actual = history.state && history.state.accion;
+        if (actual === action) {
+            handleNavigation(action);
+            return;
+        }
+        try {
+            history.pushState({ accion: action, __depth: profundidadHistorial() + 1 }, '', window.location.href);
+        } catch (err) {
+            debugLog('No se pudo registrar la navegación:', err);
+        }
+        handleNavigation(action);
+    }
+
+    function resetEstadoDashboard() {
+        currentRegionOrdenes = "";
+        currentRegionTalleres = "";
+        ultimaModFiltro = 'todas';
+        escFiltro = 'todas';
+        tipoFiltroOrdenes = 'todas';
+        limpiarFiltrosDashboard();
+    }
+
+    function limpiarFiltrosDashboard() {
+        const modFiltro = document.getElementById('modificacion-filtro');
+        if (modFiltro) modFiltro.classList.add('hidden');
+        const tipoFiltro = document.getElementById('tipo-orden-filtro');
+        if (tipoFiltro) tipoFiltro.classList.add('hidden');
+    }
+
+    function volverAtras(fallback) {
+        if (profundidadHistorial() > 0) {
+            history.back();
+            return;
+        }
+        if (typeof fallback === 'function') fallback();
+        else if (fallback) showView(fallback);
+    }
+
+    function abrirEncuestaRegion(region) {
+        if (!region) return;
+        try {
+            history.pushState({ accion: 'view-encuesta-region', region, __depth: profundidadHistorial() + 1 }, '', window.location.href);
+        } catch (err) {
+            debugLog('No se pudo registrar la encuesta regional:', err);
+        }
+        showEncuestaRegion(region);
+    }
+
+    window.addEventListener('popstate', (event) => {
+        const state = event.state || {};
+        const accion = state.accion;
+        if (!accion || accion === 'go-home') {
+            resetEstadoDashboard();
+            showView(viewDashboard);
+            return;
+        }
+        if (accion === 'view-encuesta-region') {
+            showEncuestaRegion(state.region);
+            return;
+        }
+        handleNavigation(accion);
+    });
 
     // Buscador Regional de Talleres
     const workshopSearchInput = document.getElementById('workshop-search-input');
@@ -932,15 +1071,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 let mapHtml = '';
                 if (t.UBICACION) {
-                    let mapUrl = t.UBICACION;
-                    let coords = '';
-                    if (/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(mapUrl)) {
-                        coords = mapUrl.replace(/\s+/g, '');
-                        mapUrl = `https://www.google.com/maps?q=${coords}`;
-                    } else if (!mapUrl.startsWith('http')) {
-                        mapUrl = 'https://' + mapUrl;
-                    }
-
+                    const mapUrl = urlMapaSegura(t.UBICACION, t.TALLER);
+                    const coordsMatch = (t.UBICACION || '').toString().trim().match(/^-?\d+\.\d+,\s*-?\d+\.\d+$/);
+                    const coords = coordsMatch ? coordsMatch[0].replace(/\s+/g, '') : '';
                     const embedQuery = coords || encodeURIComponent(t.TALLER || 'ubicación');
                     const embedUrl = `https://www.google.com/maps?q=${embedQuery}&output=embed&z=16`;
 
@@ -948,7 +1081,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <div class="map-preview-container" style="margin-top:0.75rem; border-radius:14px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 4px 12px rgba(0,0,0,0.08); position:relative;">
                             <div style="width:100%; height:150px; position:relative; overflow:hidden; background:#f1f5f9;">
                                 <iframe
-                                    src="${embedUrl}"
+                                    src="${escapeAttr(embedUrl)}"
                                     width="100%"
                                     height="150"
                                     style="border:0; display:block; pointer-events:none;"
@@ -956,9 +1089,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                                     loading="lazy"
                                     referrerpolicy="no-referrer-when-downgrade">
                                 </iframe>
-                                <div style="position:absolute; top:0; left:0; width:100%; height:100%; cursor:pointer;" onclick="window.open('${mapUrl}', '_blank')"></div>
+                                <a href="${escapeAttr(mapUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir ubicación en Google Maps" style="position:absolute; top:0; left:0; width:100%; height:100%; cursor:pointer;"></a>
                             </div>
-                            <a href="${mapUrl}" target="_blank" style="display:flex; align-items:center; justify-content:center; gap:8px; padding:10px 15px; background:#ffffff; text-decoration:none; color:#111; font-weight:700; font-size:0.85rem; border-top:1px solid #f1f5f9; transition: background 0.2s ease;">
+                            <a href="${escapeAttr(mapUrl)}" target="_blank" rel="noopener noreferrer" style="display:flex; align-items:center; justify-content:center; gap:8px; padding:10px 15px; background:#ffffff; text-decoration:none; color:#111; font-weight:700; font-size:0.85rem; border-top:1px solid #f1f5f9; transition: background 0.2s ease;">
                                 <div style="background:radial-gradient(circle at 30% 30%, #ff4b68, #E31837); width:20px; height:20px; border-radius:50% 50% 50% 0; transform:rotate(-45deg); display:flex; align-items:center; justify-content:center; box-shadow:1px 1px 3px rgba(0,0,0,0.15); flex-shrink:0;">
                                     <div style="width:6px; height:6px; background:white; border-radius:50%;"></div>
                                 </div>
@@ -973,11 +1106,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <div class="dash-card stitch-card" style="margin-bottom:0.8rem; padding:1rem; cursor:default;">
                         <div style="flex:1;">
                             <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:5px;">
-                                <span style="font-weight:700; font-size:1rem; color:#111;">${t.TALLER}</span>
-                                <span style="font-size:0.75rem; background:#f1f5f9; padding:2px 8px; border-radius:10px; color:#64748b;">${t.CIUDAD}</span>
+                                <span style="font-weight:700; font-size:1rem; color:#111;">${escapeHTML(t.TALLER)}</span>
+                                <span style="font-size:0.75rem; background:#f1f5f9; padding:2px 8px; border-radius:10px; color:#64748b;">${escapeHTML(t.CIUDAD)}</span>
                             </div>
-                            <div style="font-size:0.85rem; color:#64748b; margin-bottom:5px;">${t.MARCA}</div>
-                            ${numList.length > 0 ? `<div style="font-size:0.8rem; color:#475569; margin-bottom:10px;"><i class="bi bi-telephone" style="margin-right:4px;"></i>${numList.join(' · ')}</div>` : ''}
+                            <div style="font-size:0.85rem; color:#64748b; margin-bottom:5px;">${escapeHTML(t.MARCA)}</div>
+                            ${numList.length > 0 ? `<div style="font-size:0.8rem; color:#475569; margin-bottom:10px;"><i class="bi bi-telephone" style="margin-right:4px;"></i>${escapeHTML(numList.join(' · '))}</div>` : ''}
                             <div style="display:flex; gap:8px;">
                                 ${firstNum ? `
                                     <a href="tel:${firstNum}" style="text-decoration:none; background:#E31837; color:white; padding:5px 12px; border-radius:8px; font-size:0.8rem; font-weight:600; display:flex; align-items:center; gap:5px;">
@@ -1009,19 +1142,19 @@ document.addEventListener('DOMContentLoaded', async () => {
                 html += `<h3 style="font-size:1.1rem; font-weight:800; margin:1.5rem 0 1rem 0; color:#111; display:flex; align-items:center; gap:8px;"><i class="bi bi-file-earmark-text"></i> Órdenes Activas (${ordenesActivas.length})</h3>`;
                 html += ordenesActivas.map(o => {
                     return `
-                        <div class="dash-card stitch-card" style="margin-bottom:0.8rem; padding:1rem; cursor:pointer;" onclick="window.handleGlobalOrderClick('${o['Número de orden de trabajo']}')">
+                        <div class="dash-card stitch-card" role="button" tabindex="0" style="margin-bottom:0.8rem; padding:1rem; cursor:pointer;" data-odt="${escapeAttr((o['Número de orden de trabajo'] || '').toString().trim())}">
                             <div style="flex:1;">
                                 <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:5px;">
-                                    <span style="font-weight:700; font-size:1rem; color:#111; line-height:1.2;">${o['Cuenta: Nombre de la cuenta']}</span>
+                                    <span style="font-weight:700; font-size:1rem; color:#111; line-height:1.2;">${escapeHTML(o['Cuenta: Nombre de la cuenta'])}</span>
                                     <span style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
-                                        <span style="font-size:0.7rem; background:#e0e7ff; color:#3b82f6; padding:2px 8px; border-radius:10px; font-weight:700;">${o.Estado || 'S/E'}</span>
+                                        <span style="font-size:0.7rem; background:#e0e7ff; color:#3b82f6; padding:2px 8px; border-radius:10px; font-weight:700;">${escapeHTML(o.Estado || 'S/E')}</span>
                                         ${warrantyBadgeHtml(o)}
                                     </span>
                                 </div>
-                                <div style="font-size:0.85rem; color:#64748b; margin-bottom:5px;">${o['Producto ST']}</div>
+                                <div style="font-size:0.85rem; color:#64748b; margin-bottom:5px;">${escapeHTML(o['Producto ST'])}</div>
                                 <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:#94a3b8;">
-                                    <span>ODT: ${o['Número de orden de trabajo']}</span>
-                                    <span><i class="bi bi-geo-alt-fill"></i> ${o['Territorio de servicio: Nombre']}</span>
+                                    <span>ODT: ${escapeHTML(o['Número de orden de trabajo'])}</span>
+                                    <span><i class="bi bi-geo-alt-fill"></i> ${escapeHTML(o['Territorio de servicio: Nombre'])}</span>
                                 </div>
                             </div>
                         </div>
@@ -1066,74 +1199,84 @@ document.addEventListener('DOMContentLoaded', async () => {
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
+    // Delegación de clicks para las tarjetas de orden de la búsqueda global.
+    // Evita interpolar la ODT dentro de un onclick (y así evita inyección de HTML/JS).
+    globalSearchResults?.addEventListener('click', (e) => {
+        const card = e.target.closest('[data-odt]');
+        if (!card) return;
+        handleGlobalOrderClick(card.getAttribute('data-odt'));
+    });
+    globalSearchResults?.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const card = e.target.closest('[data-odt]');
+        if (!card) return;
+        e.preventDefault();
+        handleGlobalOrderClick(card.getAttribute('data-odt'));
+    });
+
     // Event listeners para botones principales
     document.querySelectorAll('[data-action]').forEach(btn => {
         btn.addEventListener('click', function (e) {
             e.preventDefault();
             const action = this.getAttribute('data-action');
             debugLog(`\n👆 CLICK: ${action}`);
-            handleNavigation(action);
+            navegarConAccion(action);
         });
     });
 
     // Botones de volver
     document.getElementById('btn-back-red-talleres')?.addEventListener('click', () => {
         debugLog("← Volver al dashboard");
-        showView(viewDashboard);
+        volverAtras(viewDashboard);
     });
 
     document.getElementById('btn-back-estados-menu')?.addEventListener('click', () => {
         debugLog("← Volver al dashboard");
-        showView(viewDashboard);
+        volverAtras(viewDashboard);
     });
 
     document.getElementById('btn-back')?.addEventListener('click', () => {
-        showView(detailsBackView || viewRedTalleres);
+        volverAtras(() => showView(detailsBackView || viewRedTalleres));
     });
 
     document.getElementById('btn-back-estados-list')?.addEventListener('click', () => {
-        if (currentRegionOrdenes === 'Última Modificación') {
-            debugLog("← Volver al dashboard (vista última modificación)");
-            currentRegionOrdenes = "";
-            ultimaModFiltro = 'todas';
-            const filtroEl = document.getElementById('modificacion-filtro');
-            if (filtroEl) filtroEl.classList.add('hidden');
-            showView(viewDashboard);
-        } else if (currentRegionOrdenes === 'Escalamientos') {
-            debugLog("← Volver al dashboard (vista escalamientos)");
-            currentRegionOrdenes = "";
-            escFiltro = 'todas';
-            const filtroEl = document.getElementById('modificacion-filtro');
-            if (filtroEl) filtroEl.classList.add('hidden');
-            showView(viewDashboard);
-        } else if (globalSearchInput && globalSearchInput.value.trim() !== "") {
-            debugLog("← Volver al dashboard (resultado de búsqueda)");
-            showView(viewDashboard);
-        } else {
-            debugLog("← Volver a menú estados");
-            showView(viewEstadosMenu);
-        }
+        const volverFallback = () => {
+            if (currentRegionOrdenes === 'Última Modificación' || currentRegionOrdenes === 'Escalamientos') {
+                debugLog("← Volver al dashboard (vista especial)");
+                resetEstadoDashboard();
+                showView(viewDashboard);
+            } else if (globalSearchInput && globalSearchInput.value.trim() !== "") {
+                debugLog("← Volver al dashboard (resultado de búsqueda)");
+                showView(viewDashboard);
+            } else {
+                debugLog("← Volver a menú estados");
+                showView(viewEstadosMenu);
+            }
+        };
+        volverAtras(volverFallback);
     });
 
     document.getElementById('btn-back-reportes')?.addEventListener('click', () => {
         debugLog("← Volver al menú de estados");
-        showView(viewEstadosMenu);
+        volverAtras(viewEstadosMenu);
     });
 
     document.getElementById('btn-back-encuesta')?.addEventListener('click', () => {
         debugLog("← Volver al dashboard");
-        showView(viewDashboard);
+        volverAtras(viewDashboard);
     });
 
     document.getElementById('btn-back-encuesta-region')?.addEventListener('click', () => {
         debugLog("← Volver al menú de encuestas");
-        encuestaCurrentRegion = null;
-        showView(viewEncuesta);
+        volverAtras(() => {
+            encuestaCurrentRegion = null;
+            showEncuesta();
+        });
     });
 
     document.getElementById('btn-back-ejecutivo')?.addEventListener('click', () => {
         debugLog("← Volver al dashboard");
-        showView(viewDashboard);
+        volverAtras(viewDashboard);
     });
 
     document.getElementById('btn-export-csv')?.addEventListener('click', exportReportesCSV);
@@ -1147,9 +1290,33 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (ok) setSyncStatus('oculto');
     });
 
+    document.getElementById('freshness-pill')?.addEventListener('click', async () => {
+        const pill = document.getElementById('freshness-pill');
+        if (!pill || pill.dataset.cargando === '1') return;
+        pill.dataset.cargando = '1';
+        pill.classList.add('cargando');
+        const texto = document.getElementById('freshness-text');
+        if (texto) texto.textContent = 'Actualizando…';
+        try {
+            const ok = await loadAllData();
+            refrescarVistaActual();
+            if (ok) setSyncStatus('oculto');
+        } catch (err) {
+            console.error('Error al actualizar desde la cabecera:', err);
+            setSyncStatus('error', 'No se pudieron actualizar los datos. Revisá la conexión.');
+        } finally {
+            delete pill.dataset.cargando;
+            pill.classList.remove('cargando');
+            actualizarPillFrescura();
+        }
+    });
+
+    actualizarPillFrescura();
+    setInterval(actualizarPillFrescura, 60000);
+
     document.getElementById('dismac-logo-btn')?.addEventListener('click', () => {
         debugLog("← Volver al dashboard (Logo)");
-        showView(viewDashboard);
+        navegarConAccion('go-home');
     });
 
     function handleNavigation(action) {
@@ -1157,6 +1324,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         switch (action) {
             case 'go-home':
+                resetEstadoDashboard();
                 showView(viewDashboard);
                 break;
             case 'open-red-talleres':
@@ -1166,19 +1334,19 @@ document.addEventListener('DOMContentLoaded', async () => {
                 showView(viewEstadosMenu);
                 break;
             case 'view-reportes':
-                showReportes();
+                if (isAdmin()) showReportes();
                 break;
             case 'view-encuesta':
                 if (isAdmin()) showEncuesta();
                 break;
             case 'view-ejecutivo':
-                showEjecutivo();
+                if (isAdmin()) showEjecutivo();
                 break;
             case 'view-ultima-modificacion':
-                showUltimaModificacion();
+                if (isAdmin()) showUltimaModificacion();
                 break;
             case 'view-escalamientos':
-                showEscalamientos();
+                if (isAdmin()) showEscalamientos();
                 break;
             case 'view-tidy-pendientes':
                 showView(viewTidyPendientes);
@@ -1921,15 +2089,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             let mapHtml = '';
             if (t.UBICACION) {
-                let mapUrl = t.UBICACION;
-                let coords = '';
-                if (/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(mapUrl)) {
-                    coords = mapUrl.replace(/\s+/g, '');
-                    mapUrl = `https://www.google.com/maps?q=${coords}`;
-                } else if (!mapUrl.startsWith('http')) {
-                    mapUrl = 'https://' + mapUrl;
-                }
-
+                const mapUrl = urlMapaSegura(t.UBICACION, t.TALLER);
+                const coordsMatch = (t.UBICACION || '').toString().trim().match(/^-?\d+\.\d+,\s*-?\d+\.\d+$/);
+                const coords = coordsMatch ? coordsMatch[0].replace(/\s+/g, '') : '';
                 const embedQuery = coords || encodeURIComponent(t.TALLER || 'ubicación');
                 const embedUrl = `https://www.google.com/maps?q=${embedQuery}&output=embed&z=16`;
 
@@ -1937,7 +2099,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <div class="map-preview-container" style="margin-top:0.75rem; border-radius:14px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 4px 12px rgba(0,0,0,0.08); position:relative;">
                         <div style="width:100%; height:180px; position:relative; overflow:hidden; background:#f1f5f9;">
                             <iframe
-                                src="${embedUrl}"
+                                src="${escapeAttr(embedUrl)}"
                                 width="100%"
                                 height="180"
                                 style="border:0; display:block; pointer-events:none;"
@@ -1945,9 +2107,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                                 loading="lazy"
                                 referrerpolicy="no-referrer-when-downgrade">
                             </iframe>
-                            <div style="position:absolute; top:0; left:0; width:100%; height:100%; cursor:pointer;" onclick="window.open('${mapUrl}', '_blank')"></div>
+                            <a href="${escapeAttr(mapUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir ubicación en Google Maps" style="position:absolute; top:0; left:0; width:100%; height:100%; cursor:pointer;"></a>
                         </div>
-                        <a href="${mapUrl}" target="_blank" style="display:flex; align-items:center; justify-content:center; gap:8px; padding:12px 15px; background:#ffffff; text-decoration:none; color:#111; font-weight:700; font-size:0.9rem; border-top:1px solid #f1f5f9; transition: background 0.2s ease;">
+                        <a href="${escapeAttr(mapUrl)}" target="_blank" rel="noopener noreferrer" style="display:flex; align-items:center; justify-content:center; gap:8px; padding:12px 15px; background:#ffffff; text-decoration:none; color:#111; font-weight:700; font-size:0.9rem; border-top:1px solid #f1f5f9; transition: background 0.2s ease;">
                             <div style="background:radial-gradient(circle at 30% 30%, #ff4b68, #E31837); width:24px; height:24px; border-radius:50% 50% 50% 0; transform:rotate(-45deg); display:flex; align-items:center; justify-content:center; box-shadow:1px 1px 3px rgba(0,0,0,0.15); flex-shrink:0;">
                                 <div style="width:7px; height:7px; background:white; border-radius:50%;"></div>
                             </div>
@@ -1961,12 +2123,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             return `
                 <div class="workshop-card" style="margin-bottom:1rem; border-radius:15px; border:1px solid #f8eaeb; padding:1.25rem;">
                     <div class="workshop-header" style="margin-bottom:15px;">
-                        <h3 class="workshop-title" style="margin:0; font-size:1.2rem; font-weight:800; color:#111;">${t.TALLER || 'Sin nombre'}</h3>
+                        <h3 class="workshop-title" style="margin:0; font-size:1.2rem; font-weight:800; color:#111;">${escapeHTML(t.TALLER || 'Sin nombre')}</h3>
                     </div>
                     <div class="workshop-body">
                         <div class="info-row" style="margin-bottom:20px; align-items:flex-start;">
                             <i class="bi bi-tag-fill" style="color: #E31837; font-size:1rem; margin-top:2px;"></i>
-                            <span style="font-weight: 500; font-size:0.9rem; color:#555; line-height:1.4;">${t.MARCA || 'Sin marca'}</span>
+                            <span style="font-weight: 500; font-size:0.9rem; color:#555; line-height:1.4;">${escapeHTML(t.MARCA || 'Sin marca')}</span>
                         </div>
                         <div class="workshop-actions-container">
                             ${contactsHtml || '<p style="font-size:0.85rem;color:#999;text-align:center;">Sin teléfono disponible</p>'}
@@ -2330,7 +2492,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 workshopHtml = `
                     <div style="margin-top:15px; padding:10px; background:#f0f7ff; border-radius:10px; border:1px solid #dbeafe;">
-                        <p style="font-weight:700; font-size:0.85rem; margin-bottom:5px; color:#1e40af; display:flex; align-items:center; gap:5px;"><i class="bi bi-tools"></i> Taller: ${workshop.TALLER}</p>
+                        <p style="font-weight:700; font-size:0.85rem; margin-bottom:5px; color:#1e40af; display:flex; align-items:center; gap:5px;"><i class="bi bi-tools"></i> Taller: ${escapeHTML(workshop.TALLER)}</p>
                         ${buttonsHtml}
                     </div>
                 `;
@@ -2396,18 +2558,18 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <div style="display:flex; justify-content:space-between; align-items:flex-start;">
                             <div style="flex:1; padding-right:10px;">
                                 <p style="margin:0 0 8px 0; font-weight:800; color:#111; font-size:1.05rem; line-height:1.2; display:flex; align-items:center; gap:6px;">
-                                    ${o['Cuenta: Nombre de la cuenta'] || 'CLIENTE S/N'}
+                                    ${escapeHTML(o['Cuenta: Nombre de la cuenta'] || 'CLIENTE S/N')}
                                 </p>
                                 <div style="display:flex; align-items:center; gap:12px; font-size:0.8rem; color:#64748b;">
-                                    <span style="display:flex; align-items:center; gap:4px;"><i class="bi bi-geo-alt-fill" style="color:#ef4444;"></i> ${o['Territorio de servicio: Nombre'] || 'Sin región'}</span>
-                                    <span style="display:flex; align-items:center; gap:4px;"><i class="bi bi-clock-fill" style="color:#f59e0b;"></i> ${o['Tiempo desde apertura (Días)'] || '0'}d</span>
+                                    <span style="display:flex; align-items:center; gap:4px;"><i class="bi bi-geo-alt-fill" style="color:#ef4444;"></i> ${escapeHTML(o['Territorio de servicio: Nombre'] || 'Sin región')}</span>
+                                    <span style="display:flex; align-items:center; gap:4px;"><i class="bi bi-clock-fill" style="color:#f59e0b;"></i> ${escapeHTML(o['Tiempo desde apertura (Días)'] || '0')}d</span>
                                     ${modBadge}
                                 </div>
                             </div>
                             <div style="display:flex; flex-direction:column; align-items:flex-end; justify-content:space-between; height:100%; min-height:60px;">
                                 <div style="display:flex; flex-direction:column; align-items:flex-end; gap:5px;">
                                     ${o.esTransporte ? '<span style="background:#fef3c7; color:#b45309; border:1px solid #fde68a; padding:3px 9px; border-radius:12px; font-size:0.72rem; font-weight:800; white-space:nowrap;"><i class="bi bi-truck"></i> TRANSPORTE</span>' : ''}
-                                    <span style="background:${o.esTransporte ? '#fff7ed' : '#e0e7ff'}; color:${o.esTransporte ? '#c2410c' : '#3b82f6'}; padding:4px 10px; border-radius:12px; font-size:0.7rem; font-weight:700; white-space:nowrap;">${o.Estado || 'S/E'}</span>
+                                    <span style="background:${o.esTransporte ? '#fff7ed' : '#e0e7ff'}; color:${o.esTransporte ? '#c2410c' : '#3b82f6'}; padding:4px 10px; border-radius:12px; font-size:0.7rem; font-weight:700; white-space:nowrap;">${escapeHTML(o.Estado || 'S/E')}</span>
                                     ${o.Sub_estado ? `<span title="Sub-estado de la orden" style="background:#f8fafc; color:#475569; border:1px solid #e2e8f0; padding:3px 9px; border-radius:12px; font-size:0.68rem; font-weight:700; white-space:nowrap;">${escapeHTML(o.Sub_estado)}</span>` : ''}
                                     ${warrantyBadgeHtml(o)}
                                 </div>
@@ -2417,18 +2579,18 @@ document.addEventListener('DOMContentLoaded', async () => {
                     </button>
                     <div class="accordion-content" style="padding:0 15px; max-height:0; overflow:hidden; transition: max-height 0.3s ease-out;">
                         <div style="padding:15px 0; border-top:1px solid #f1f5f9; font-size:0.85rem; color:#333; display:grid; grid-template-columns:1fr; gap:8px;">
-                            <p style="margin:0;"><strong>Número de orden de trabajo:</strong> ${o['Número de orden de trabajo'] || '—'}</p>
-                            <p style="margin:0;"><strong>Tipo de Servicio:</strong> ${o['Tipo de Servicio'] || '—'}</p>
-                            <p style="margin:0;"><strong>Tiempo desde apertura (Días):</strong> ${o['Tiempo desde apertura (Días)'] || '—'}</p>
-                            <p style="margin:0;"><strong>Nro de orden de trabajo (Marca):</strong> ${o['Nro de orden de trabajo (Marca)'] || '—'}</p>
-                            <p style="margin:0;"><strong>Producto ST:</strong> ${o['Producto ST'] || '—'}</p>
-                            <p style="margin:0;"><strong>Fecha de compra:</strong> ${o['Fecha de compra'] || '—'}</p>
+                            <p style="margin:0;"><strong>Número de orden de trabajo:</strong> ${escapeHTML(o['Número de orden de trabajo'] || '—')}</p>
+                            <p style="margin:0;"><strong>Tipo de Servicio:</strong> ${escapeHTML(o['Tipo de Servicio'] || '—')}</p>
+                            <p style="margin:0;"><strong>Tiempo desde apertura (Días):</strong> ${escapeHTML(o['Tiempo desde apertura (Días)'] || '—')}</p>
+                            <p style="margin:0;"><strong>Nro de orden de trabajo (Marca):</strong> ${escapeHTML(o['Nro de orden de trabajo (Marca)'] || '—')}</p>
+                            <p style="margin:0;"><strong>Producto ST:</strong> ${escapeHTML(o['Producto ST'] || '—')}</p>
+                            <p style="margin:0;"><strong>Fecha de compra:</strong> ${escapeHTML(o['Fecha de compra'] || '—')}</p>
                             ${warrantyDetailHtml(o)}
-                            <p style="margin:0;"><strong>Fecha de inicio:</strong> ${o['Fecha de inicio'] || '—'}</p>
-                            <p style="margin:0;"><strong>Fecha de ingreso a la marca:</strong> ${o['Fecha de ingreso a la marca'] || '—'}</p>
-                            <p style="margin:0;"><strong>Fecha de la última modificación:</strong> ${o['Fecha de la última modificación'] || '—'}</p>
-                            <p style="margin:0;"><strong>Referencia:</strong> ${o['Referencia'] || '—'}</p>
-                            <p style="margin:0;"><strong>Estado:</strong> ${o.Estado || '—'}</p>
+                            <p style="margin:0;"><strong>Fecha de inicio:</strong> ${escapeHTML(o['Fecha de inicio'] || '—')}</p>
+                            <p style="margin:0;"><strong>Fecha de ingreso a la marca:</strong> ${escapeHTML(o['Fecha de ingreso a la marca'] || '—')}</p>
+                            <p style="margin:0;"><strong>Fecha de la última modificación:</strong> ${escapeHTML(o['Fecha de la última modificación'] || '—')}</p>
+                            <p style="margin:0;"><strong>Referencia:</strong> ${escapeHTML(o['Referencia'] || '—')}</p>
+                            <p style="margin:0;"><strong>Estado:</strong> ${escapeHTML(o.Estado || '—')}</p>
                             <p style="margin:0;"><strong>Marca / ST:</strong> ${escapeHTML(marcaDeOrden(o) || '—')}</p>
                             ${workshopHtml}
                             ${adicionalesInfoHtml}
@@ -2818,10 +2980,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     function fillReporteSelects() {
-        const uniq = (key) => [...new Set(appOrdersData.map(o => (o[key] || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+        // Los filtros se construyen solo con las órdenes que el rol puede ver.
+        const datos = dataFiltradaPorRol();
+        const uniq = (key) => [...new Set(datos.map(o => (o[key] || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
         const regiones = uniq('Territorio de servicio: Nombre');
         const estados = uniq('Estado');
-        const marcas = [...new Set(appOrdersData.map(o => marcaDeOrden(o)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+        const marcas = [...new Set(datos.map(o => marcaDeOrden(o)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
         const talleres = uniq('¿Qué servicio técnico ?');
 
         const sRegion = document.getElementById('reporte-filtro-region');
@@ -3252,6 +3416,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         fillReporteSelects();
         renderReportes();
         showView(viewReportes);
+        // Chart.js se carga recién al abrir Reportes; si tarda, la vista ya está visible.
+        asegurarChart()
+            .then(() => {
+                if (viewReportes && !viewReportes.classList.contains('hidden')) renderReportes();
+            })
+            .catch(err => console.warn('No se pudo cargar Chart.js:', err));
     }
 
     // ── DASHBOARD EJECUTIVO ────────────────────────────────────────────────
@@ -3293,6 +3463,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         debugLog('📈 Abriendo Dashboard Ejecutivo');
         showView(viewEjecutivo);
         renderEjecutivo();
+        asegurarChart()
+            .then(() => {
+                if (viewEjecutivo && !viewEjecutivo.classList.contains('hidden')) renderEjecutivo();
+            })
+            .catch(err => console.warn('No se pudo cargar Chart.js:', err));
     }
 
     function renderEjecutivo() {
@@ -3519,7 +3694,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const npsColor = s.nps >= 50 ? '#16a34a' : (s.nps >= 0 ? '#d97706' : '#ef4444');
                 const npsBg = s.nps >= 50 ? '#f0fdf4' : (s.nps >= 0 ? '#fffbeb' : '#fef2f2');
                 return `
-                    <button onclick="window._showEncuestaRegion(${JSON.stringify(reg)})"
+                    <button type="button" data-encuesta-region="${escapeAttr(reg)}"
                         style="width:100%; background:white; border:1px solid #e2e8f0; border-radius:16px; padding:1rem 1.25rem; box-shadow:0 2px 8px rgba(0,0,0,0.04); display:flex; justify-content:space-between; align-items:center; cursor:pointer; text-align:left; font-family:'Outfit',sans-serif; transition:box-shadow 0.2s, transform 0.15s; margin-bottom:0.7rem;"
                         onmousedown="this.style.transform='scale(0.98)'" onmouseup="this.style.transform=''" ontouchstart="this.style.transform='scale(0.98)'" ontouchend="this.style.transform=''">
                         <div style="flex:1;">
@@ -3553,8 +3728,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             </section>
         `;
 
-        // Exponer función global para los botones onclick
-        window._showEncuestaRegion = function(region) { showEncuestaRegion(region); };
+        // Delegación de clicks: la regional viene de la hoja y nunca se interpola en un onclick.
+        contentEl.querySelectorAll('[data-encuesta-region]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                abrirEncuestaRegion(btn.getAttribute('data-encuesta-region'));
+            });
+        });
 
         showView(viewEncuesta);
     }
@@ -3768,11 +3947,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         URL.revokeObjectURL(url);
     }
 
-    function exportReportesPDF() {
+    async function exportReportesPDF() {
         const data = getReportesData();
         if (data.length === 0) {
             alert('No hay órdenes para exportar con los filtros actuales.');
             return;
+        }
+        try {
+            await asegurarPdf();
+        } catch (err) {
+            console.warn('No se pudo cargar la librería de PDF:', err);
         }
         if (!window.jspdf || !window.jspdf.jsPDF) {
             alert('La librería de PDF no está disponible. Verifica tu conexión a internet.');
@@ -4331,10 +4515,19 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.querySelectorAll('.main-content').forEach(v => v.classList.add('hidden'));
         view?.classList.remove('hidden');
 
-        // Resaltar en la barra inferior la vista actual (hoy la barra solo tiene "Inicio")
+        // Resaltar en la barra inferior la pestaña que corresponde a la vista actual.
+        let accionActiva = null;
+        if (view === viewDashboard) accionActiva = 'go-home';
+        else if (view === viewRedTalleres) accionActiva = 'open-red-talleres';
+        else if (view === viewEstadosMenu || view === viewEstadosServicio) accionActiva = 'open-estados-servicio';
+        else if (view === viewReportes || view === viewEjecutivo) accionActiva = 'view-reportes';
+        else if (view === viewDetails && detailsBackView === viewRedTalleres) accionActiva = 'open-red-talleres';
+
         document.querySelectorAll('.nav-btn').forEach(btn => {
-            const esInicio = (view === viewDashboard && btn.getAttribute('data-action') === 'go-home');
-            btn.classList.toggle('active', esInicio);
+            const activa = Boolean(accionActiva) && btn.getAttribute('data-action') === accionActiva;
+            btn.classList.toggle('active', activa);
+            if (activa) btn.setAttribute('aria-current', 'page');
+            else btn.removeAttribute('aria-current');
         });
 
         // Al volver al menú principal, limpiar la búsqueda global (input + resultados)
@@ -4350,6 +4543,40 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (dashboardContact) dashboardContact.classList.remove('hidden');
             if (dashboardFaq) dashboardFaq.classList.remove('hidden');
         }
+    }
+
+    // ── Frescura global de los datos (cabecera) ────────────────────────────
+    function actualizarPillFrescura() {
+        const pill = document.getElementById('freshness-pill');
+        const texto = document.getElementById('freshness-text');
+        if (!pill || !texto) return;
+
+        pill.classList.remove('ok', 'warn', 'bad');
+        if (!ultimaSincronizacion || !Number.isFinite(Number(ultimaSincronizacion))) {
+            pill.classList.add('bad');
+            texto.textContent = 'Sin datos';
+            pill.title = 'Sin datos cargados';
+            pill.setAttribute('aria-label', 'Sin datos cargados');
+            return;
+        }
+
+        const ts = Number(ultimaSincronizacion);
+        const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+        let estado = 'ok';
+        let valor;
+        if (diffMin < 1) valor = 'un momento';
+        else if (diffMin < 60) valor = `${diffMin} min`;
+        else if (diffMin < 1440) valor = `${Math.floor(diffMin / 60)} h`;
+        else valor = `${Math.floor(diffMin / 1440)} d`;
+
+        if (diffMin > 120) estado = 'bad';
+        else if (diffMin > 30) estado = 'warn';
+
+        pill.classList.add(estado);
+        // El prefijo "hace " se oculta en pantallas chicas para que la pastilla sea más corta.
+        texto.innerHTML = '<span class="freshness-prefix">hace </span>' + escapeHTML(valor);
+        pill.title = `Última actualización: ${new Date(ts).toLocaleString('es-BO')}`;
+        pill.setAttribute('aria-label', `Última actualización hace ${valor}. Tocá para actualizar.`);
     }
 
     // ── Barra de estado de sincronización ──────────────────────────────────
@@ -4402,13 +4629,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
         if (!accion) return false;
         // Se limpia la URL para que un refresco no vuelva a forzar la vista.
+        // Se conserva el estado del historial para que el botón Atrás siga funcionando.
         try {
-            history.replaceState(null, '', window.location.pathname);
+            history.replaceState(history.state, '', window.location.pathname);
         } catch (err) {
             debugLog('No se pudo limpiar la URL del acceso directo:', err);
         }
         debugLog('🔗 Acceso directo:', accion);
-        handleNavigation(accion);
+        navegarConAccion(accion);
         return true;
     }
 
@@ -4479,17 +4707,23 @@ document.addEventListener('DOMContentLoaded', async () => {
             const respaldo = leerRespaldoDatos();
             if (!respaldo) {
                 console.error('Error al cargar datos:', falloObligatoria);
+                ultimaSincronizacion = null;
+                actualizarPillFrescura();
                 setSyncStatus('error', 'No se pudieron cargar los datos. Revisá la conexión.');
                 return false;
             }
             console.warn('Sin conexión con las hojas: se usa el respaldo local.', falloObligatoria);
             aplicarDatos(respaldo.csv);
+            ultimaSincronizacion = Number(respaldo.ts) || null;
+            actualizarPillFrescura();
             setSyncStatus('aviso', `Sin conexión: mostrando datos del ${fechaHoraLegible(respaldo.ts)}`);
             return false;
         }
 
         guardarRespaldoDatos(csv);
         aplicarDatos(csv);
+        ultimaSincronizacion = Date.now();
+        actualizarPillFrescura();
         setSyncStatus('oculto');
         return true;
     }
@@ -4499,7 +4733,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     scrollTopBtn.innerHTML = '<i class="bi bi-arrow-up-short" style="font-size:2rem; line-height:1;"></i>';
     scrollTopBtn.style.cssText = `
         position: fixed;
-        bottom: 20px;
+        bottom: 86px;
         right: 20px;
         background-color: #E31837;
         color: white;

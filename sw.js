@@ -1,14 +1,14 @@
 /* Service Worker — Soporte Técnico Dismac
-   Funciones: caching PWA (instalable/offline) + notificaciones FCM de fondo.
+   Funciones: caching PWA (instalable/offline).
    Actualizar CACHE_VERSION al publicar cambios en el shell de la app. */
-const CACHE_VERSION = 'dismac-app-v76';
+const CACHE_VERSION = 'dismac-app-v78';
 
 // Shell local: debe estar completo para que la app funcione sin conexión.
 const PRECACHE_LOCAL = [
     './',
     './index.html',
-    './style.css?v=21',
-    './app.js?v=70',
+    './style.css?v=23',
+    './app.js?v=78',
     './mapa-talleres.webp',
     './icono-servicio-tecnico.webp',
     './icon-192.png',
@@ -22,40 +22,8 @@ const PRECACHE_LOCAL = [
 const PRECACHE_CDN = [
     'https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap',
     'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css',
-    'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js',
-    'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js',
-    'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js',
-    'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js'
+    'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js'
 ];
-
-// --- FCM (background messages) ---
-importScripts('https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js');
-importScripts('https://www.gstatic.com/firebasejs/8.10.1/firebase-messaging.js');
-
-const firebaseConfig = {
-    apiKey: "AIzaSyD8uz0yEFRM34ENtE_TxWuqS7KZlyqCFzA",
-    authDomain: "talleres-tecnicos-autorizados.firebaseapp.com",
-    projectId: "talleres-tecnicos-autorizados",
-    storageBucket: "talleres-tecnicos-autorizados.firebasestorage.app",
-    messagingSenderId: "77094641799",
-    appId: "1:77094641799:web:85d865f2d903198cfd1822"
-};
-
-if (!firebase.apps.length) {
-    firebase.initializeApp(firebaseConfig);
-}
-
-const messaging = firebase.messaging();
-
-messaging.onBackgroundMessage((payload) => {
-    console.log('[sw.js] Received background message ', payload);
-    const notificationTitle = payload.notification?.title || 'Notificación de Dismac';
-    const notificationOptions = {
-        body: payload.notification?.body || 'Tienes un nuevo mensaje.',
-        icon: './apple-touch-icon.png'
-    };
-    self.registration.showNotification(notificationTitle, notificationOptions);
-});
 
 // --- Instalación / Activación ---
 self.addEventListener('install', (event) => {
